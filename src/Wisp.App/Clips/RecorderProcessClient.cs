@@ -212,7 +212,10 @@ internal sealed class RecorderProcessClient : IAsyncDisposable
     private readonly object _sync = new();
     private IRecorderChild? _child;
     private Task? _output, _error, _exitReport;
-    private readonly Dictionary<long, TaskCompletionSource<RecorderReply>> _pending = new();
+    // A pipe write or a cancelled wait can end the sender before it receives this completion.
+    // Only the sending operation throws. The private reply task can always be safely abandoned.
+    private readonly record struct CommandResult(RecorderReply? Reply, string? Failure = null);
+    private readonly Dictionary<long, TaskCompletionSource<CommandResult>> _pending = new();
     private long _nextRequest, _stopRequest;
     private bool _stopping, _configured;
     // A save, including its library copy, keeps the private buffer open until it ends.
@@ -410,7 +413,7 @@ internal sealed class RecorderProcessClient : IAsyncDisposable
         try
         {
             await _commands.WaitAsync(operation.Token).ConfigureAwait(false); entered = true;
-            TaskCompletionSource<RecorderReply> pending;
+            TaskCompletionSource<CommandResult> pending;
             IRecorderChild child;
             long request;
             lock (_sync)
@@ -431,11 +434,16 @@ internal sealed class RecorderProcessClient : IAsyncDisposable
             await child.Input.WriteAsync(new byte[] { (byte)'\n' }, operation.Token).ConfigureAwait(false);
             await child.Input.FlushAsync(operation.Token).ConfigureAwait(false);
             _commands.Release(); entered = false;
-            RecorderReply reply;
+            CommandResult result;
             // The reader sets the reply before it reports a later state or exit, but this wait sees it through a
             // queued continuation, so a shutdown that follows can cancel the wait first. A reply that arrived is kept.
-            try { reply = await pending.Task.WaitAsync(operation.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (pending.Task.IsCompletedSuccessfully) { reply = await pending.Task.ConfigureAwait(false); }
+            try { result = await pending.Task.WaitAsync(operation.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (pending.Task.IsCompletedSuccessfully)
+            {
+                result = await pending.Task.ConfigureAwait(false);
+                if (result.Reply is null) throw;
+            }
+            var reply = result.Reply ?? throw new RecorderClientException(result.Failure!);
             if (!reply.Ok) throw new RecorderClientException(reply.Reason) { NativeRequestRejected = true };
             if (command != "save" && reply.Media is not null) throw new RecorderClientException("protocol_error");
             return reply;
@@ -485,12 +493,12 @@ internal sealed class RecorderProcessClient : IAsyncDisposable
                     StateChanged?.Invoke(this, state); continue;
                 }
                 var reply = (RecorderReply)message;
-                TaskCompletionSource<RecorderReply>? pending;
+                TaskCompletionSource<CommandResult>? pending;
                 lock (_sync)
                 {
                     if (!_pending.Remove(reply.Request, out pending)) throw new RecorderClientException("protocol_error");
                 }
-                pending.TrySetResult(reply);
+                pending.TrySetResult(new(reply));
             }
             lock (_sync)
             {
@@ -504,7 +512,7 @@ internal sealed class RecorderProcessClient : IAsyncDisposable
                 // The helper ended after a stop request without answering it: the stop is done.
                 if (_stopping && _pending.Count == 1 && _pending.Remove(_stopRequest, out var stop))
                 {
-                    stop.TrySetResult(new(_stopRequest, true, "none"));
+                    stop.TrySetResult(new(new RecorderReply(_stopRequest, true, "none")));
                     return;
                 }
             }
@@ -605,7 +613,7 @@ internal sealed class RecorderProcessClient : IAsyncDisposable
     // Caller owns _sync. Continuations always run outside this lock.
     private void FailPending(string reason)
     {
-        foreach (var pending in _pending.Values) pending.TrySetException(new RecorderClientException(reason));
+        foreach (var pending in _pending.Values) pending.TrySetResult(new(null, reason));
         _pending.Clear();
     }
 

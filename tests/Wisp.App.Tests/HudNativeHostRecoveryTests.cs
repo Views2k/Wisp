@@ -126,6 +126,25 @@ public sealed class HudNativeHostRecoveryTests
         Assert.Equal(0, recovery.Retries);
         Assert.Equal(0, recovery.FailedEpisodes);
 
+        foreach (var code in new[] { 0xD0000701u, 0x80263001u })
+        {
+            var hresult = unchecked((int)code);
+            var start = DateTimeOffset.UtcNow.AddMilliseconds(-1);
+            Callback(host, "OnHostFailure", hresult);
+            Callback(host, "OnHostFailure", hresult);
+            Assert.Equal(1, recovery.Retries);
+            Assert.True(Field<bool>(host, "_retryPending"));
+            Assert.Equal(HealthFailureStage.RendererHost, Assert.Single(RendererFailures(start, hresult)).FailureStage);
+            // A frame queued before synchronization was retried must not clear the retry budget.
+            Callback(host, "ApplyPresented", Field<HudWindowSnapshot>(host, "_snapshot"));
+            Assert.Equal(1, recovery.Retries);
+            PumpUntil(() => !Field<bool>(host, "_retryPending") && recovery.Retries == 0 &&
+                controller.ViewModel.NativeRendererStatus.Contains("DirectComposition", StringComparison.Ordinal), 4000,
+                () => $"step=composition-retry; code={code:X8}; retries={recovery.Retries}");
+            Assert.Same(worker, Worker(host));
+            Assert.Equal(retired, HudNativeHost.PresentationHandle(window));
+        }
+
         // A first failure is reported once, with the call and HRESULT_FROM_WIN32 of its error code,
         // and the same window is synchronized again after the retry delay.
         var before = DateTimeOffset.UtcNow.AddMilliseconds(-1);
@@ -198,10 +217,10 @@ public sealed class HudNativeHostRecoveryTests
         finally { WindowZOrder.DetachFromGame(window); }
     }
 
-    // The breadcrumbs of the injected Win32 failure, apart from anything the renderer itself reports.
-    private static HealthBreadcrumb[] RendererFailures(DateTimeOffset since) =>
+    // Isolate the injected failure from anything the renderer itself reports.
+    private static HealthBreadcrumb[] RendererFailures(DateTimeOffset since, int hresult = InvalidWindowHandleResult) =>
         HealthContextRecorder.Current.CaptureForReport().Breadcrumbs.Where(crumb =>
-            crumb.Code == HealthEventCode.RendererFailed && crumb.ErrorCode == InvalidWindowHandleResult &&
+            crumb.Code == HealthEventCode.RendererFailed && crumb.ErrorCode == hresult &&
             crumb.TimestampUtc >= since).ToArray();
 
     private static AnalogHudRenderWorker Worker(HudNativeHost host) =>

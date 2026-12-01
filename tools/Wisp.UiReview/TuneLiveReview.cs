@@ -18,15 +18,31 @@ internal static class TuneLiveReview
         Converters = { new JsonStringEnumConverter() }
     };
 
-    internal static async Task<int> RunAsync(string output)
+    internal static (string Output, string? ExpectedGameVersion) ParseArguments(string[] args) => args switch
     {
-        var report = new LiveReport();
+        ["--tune-live-check", "--output", var output] => (output, null),
+        ["--tune-live-check", "--output", var output, "--expect-game-version", var version] when IsGameVersion(version) => (output, version),
+        _ => throw new ArgumentException("Invalid Tune live review arguments.")
+    };
+
+    private static bool IsGameVersion(string value) => value.Length <= 32 && Version.TryParse(value, out var version) &&
+        version.Revision >= 0 && version.ToString() == value;
+
+    internal static async Task<int> RunAsync(string output, string? expectedGameVersion = null)
+    {
+        var report = new LiveReport { ExpectedGameVersion = expectedGameVersion };
+        TuneValidationFailure? tuneValidationFailure = null;
         void ObserveReadFailure(object? sender, FirstChanceExceptionEventArgs args)
         {
             if (args.Exception is not (IOException or InvalidDataException or UnauthorizedAccessException or
                 System.ComponentModel.Win32Exception or DllNotFoundException or EntryPointNotFoundException or
                 ArgumentException or OverflowException)) return;
-            var frames = new StackTrace(true).GetFrames()
+            var stack = new StackTrace(true).GetFrames();
+            if (args.Exception is InvalidDataException invalid && GetTuneValidationFailure(invalid.Message) is { } failure &&
+                stack.Any(frame => frame.GetMethod() is { Name: nameof(NativeAdaptiveResolver.Resolve) } method &&
+                    method.DeclaringType == typeof(NativeAdaptiveResolver)))
+                Interlocked.CompareExchange(ref tuneValidationFailure, failure, null);
+            var frames = stack
                 .Where(frame => frame.GetMethod()?.DeclaringType?.Namespace == "Wisp.App.Tunes")
                 .Take(12)
                 .Select(frame => new ReadFailureFrame(frame.GetMethod()!.DeclaringType!.Name,
@@ -58,7 +74,8 @@ internal static class TuneLiveReview
             var first = await CaptureAsync(service, budget.Token).ConfigureAwait(false);
             report.FirstCaptureMilliseconds = first.ElapsedMilliseconds;
             report.FirstStatus = first.Result.Status;
-            var snapshot = Validate(first.Result, "first");
+            report.FirstGameVersion = CaptureGameVersion(first.Result);
+            var snapshot = Validate(first.Result, "first", expectedGameVersion);
             report.Snapshot = snapshot;
             Require(snapshot.IsComplete, "incomplete-tune", "One or more tuning controls are unavailable; inspect the field statuses.");
             report.FirstWasCurrent = service.IsCurrent(snapshot);
@@ -72,7 +89,8 @@ internal static class TuneLiveReview
             var confirmation = await CaptureAsync(service, budget.Token).ConfigureAwait(false);
             report.ConfirmationCaptureMilliseconds = confirmation.ElapsedMilliseconds;
             report.ConfirmationStatus = confirmation.Result.Status;
-            var confirmed = Validate(confirmation.Result, "confirmation");
+            report.ConfirmationGameVersion = CaptureGameVersion(confirmation.Result);
+            var confirmed = Validate(confirmation.Result, "confirmation", expectedGameVersion);
             Require(confirmed.IsComplete, "incomplete-confirmation", "The confirmation read contains unavailable tuning controls.");
             report.SessionStillCurrent = service.IsCurrent(snapshot) && service.IsCurrent(confirmed);
             Require(report.SessionStillCurrent, "session-changed", "The car or game session changed between the two reads.");
@@ -147,14 +165,58 @@ internal static class TuneLiveReview
         {
             token.ThrowIfCancellationRequested();
             report.CaptureRequests++;
+            Interlocked.Exchange(ref tuneValidationFailure, null);
             var captureStarted = Stopwatch.GetTimestamp();
             var result = await capture.RequestSnapshotAsync(token).ConfigureAwait(false);
+            report.TuneValidation = ReportedValidation(result, Volatile.Read(ref tuneValidationFailure));
             token.ThrowIfCancellationRequested();
             return (result, Stopwatch.GetElapsedTime(captureStarted).TotalMilliseconds);
         }
     }
 
-    private static TuneSnapshot Validate(TuneCaptureResult result, string read)
+    internal static TuneValidationFailure? ReportedValidation(TuneCaptureResult result, TuneValidationFailure? failure) =>
+        result.Status == TuneCaptureStatus.UnsupportedBuild &&
+        result.Incident is { Reason: "compatibility-unavailable", FailureStage: "tune-read" } ? failure : null;
+
+    internal static TuneValidationFailure? GetTuneValidationFailure(string message)
+    {
+        var separator = message.IndexOf(": /tune/", StringComparison.Ordinal);
+        if (separator < 0) return null;
+        var reason = message[..separator] switch
+        {
+            "Adaptive reader role unavailable" => "role-unavailable",
+            "Adaptive reader region changed" => "region-changed",
+            "Adaptive reader guard changed" => "guard-changed",
+            "Adaptive table changed" => "table-changed",
+            _ => null
+        };
+        var role = message[(separator + ": /tune/".Length)..].Split('/')[0] switch
+        {
+            "codeGuards" => "code-guard",
+            "providerSlots" => "provider-slot",
+            "rvas" => "tune-data",
+            _ => null
+        };
+        return reason is not null && role is not null ? new(reason, role) : null;
+    }
+
+    internal static string? CaptureGameVersion(TuneCaptureResult result)
+    {
+        if (result.Snapshot is { } snapshot)
+            return snapshot.Identity?.GameVersion is { } observed && IsGameVersion(observed) ? observed : null;
+        using var details = new StringReader(result.Details);
+        if (details.ReadLine() != "Wisp Tune read details") return null;
+        const string label = "Game version: ";
+        while (details.ReadLine() is { } line)
+        {
+            if (!line.StartsWith(label, StringComparison.Ordinal)) continue;
+            var value = line[label.Length..];
+            return IsGameVersion(value) ? value : null;
+        }
+        return null;
+    }
+
+    internal static TuneSnapshot Validate(TuneCaptureResult result, string read, string? expectedGameVersion)
     {
         if (!result.Success || result.Snapshot is null)
         {
@@ -170,6 +232,8 @@ internal static class TuneLiveReview
         }
         if (!TuneSnapshotValidator.TryValidate(result.Snapshot, out _))
             Fail($"{read}-snapshot-invalid", "The captured snapshot failed the production consistency validator.");
+        if (expectedGameVersion is not null && result.Snapshot!.Identity.GameVersion != expectedGameVersion)
+            Fail($"{read}-game-version-mismatch", "The captured tune belongs to a different game version than requested.");
         return result.Snapshot!;
     }
 
@@ -179,7 +243,7 @@ internal static class TuneLiveReview
     }
 
     private static void Fail(string code, string reason) => throw new ReviewFailure(code, reason);
-    private sealed class ReviewFailure(string code, string reason) : Exception(reason)
+    internal sealed class ReviewFailure(string code, string reason) : Exception(reason)
     {
         internal string Code { get; } = code;
     }
@@ -193,6 +257,8 @@ internal static class TuneLiveReview
         public string? Reason { get; set; }
         public string? ExceptionType { get; set; }
         public ReadFailureDetails? ReadFailure { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public TuneValidationFailure? TuneValidation { get; set; }
         public AssetStreamDetails? AssetStream { get; set; }
         public int? ExceptionHResult { get; set; }
         public bool? ForegroundAtStart { get; set; }
@@ -201,6 +267,9 @@ internal static class TuneLiveReview
         public int CaptureRequests { get; set; }
         public TuneCaptureStatus? FirstStatus { get; set; }
         public TuneCaptureStatus? ConfirmationStatus { get; set; }
+        public string? ExpectedGameVersion { get; set; }
+        public string? FirstGameVersion { get; set; }
+        public string? ConfirmationGameVersion { get; set; }
         public bool FirstWasCurrent { get; set; }
         public bool SessionStillCurrent { get; set; }
         public bool SetupMatched { get; set; }
@@ -219,6 +288,7 @@ internal static class TuneLiveReview
     }
 
     private sealed record ReadFailureFrame(string Type, string Method, int Line);
+    internal sealed record TuneValidationFailure(string Reason, string Role);
     private sealed record ReadFailureDetails(string Type, int HResult, ReadFailureFrame[] Frames);
     private sealed record AssetStreamDetails(byte Flag, uint ChunkSize, uint Allocated, ulong Length, long VectorBytes);
 }

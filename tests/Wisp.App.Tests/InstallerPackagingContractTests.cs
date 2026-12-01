@@ -207,11 +207,8 @@ public sealed class InstallerPackagingContractTests
         Assert.Contains("-p:EnableCompressionInSingleFile=true", script, StringComparison.Ordinal);
         Assert.Contains("$startInfo.Arguments = '--packaging-smoke'", script, StringComparison.Ordinal);
         Assert.Contains("if ($process.ExitCode -ne 2)", script, StringComparison.Ordinal);
-        Assert.Contains("$diagnostic.errorCode -cne 'UPDATE_ARGUMENTS'", script, StringComparison.Ordinal);
-        Assert.Contains(
-            "$diagnostic.message -cne 'The update helper received invalid arguments.'",
-            script,
-            StringComparison.Ordinal);
+        Assert.Contains("$startInfo.RedirectStandardError = $true", script, StringComparison.Ordinal);
+        Assert.Contains("$process.StandardError.ReadToEnd().Trim() -cne 'UPDATE_ARGUMENTS'", script, StringComparison.Ordinal);
         Assert.Contains("($characteristics -band 0x2000) -ne 0", script, StringComparison.Ordinal);
         Assert.Contains("$versionPadding = [char[]]@([char]0, [char]0x20)", script, StringComparison.Ordinal);
         Assert.Contains("([string]$versionInfo.ProductName).TrimEnd($versionPadding)", script, StringComparison.Ordinal);

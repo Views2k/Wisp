@@ -106,6 +106,7 @@ namespace recorder::encoder
         DWORD inputId = 0;
         DWORD outputId = 0;
         bool streaming = false;
+        bool initialOutputRetyped = false;
         HardwareSession() = default;
         ~HardwareSession();
         HardwareSession(const HardwareSession&) = delete;

@@ -325,6 +325,10 @@ internal static class ApplicationUpdateLauncher
                 return false;
             }
 
+            // Older helpers also left a result when launched independently without an apply request.
+            if (record is { State: "failed", ErrorCode: "UPDATE_ARGUMENTS", SourceVersion: null, TargetVersion: null })
+                return false;
+
             if (record.State == "installed" && record.TargetVersion is { } targetVersion)
             {
                 var startedTarget = targetVersion == ApplicationVersionInfo.MachineVersion;

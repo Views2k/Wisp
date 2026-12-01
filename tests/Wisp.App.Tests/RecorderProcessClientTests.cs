@@ -348,6 +348,48 @@ public sealed class RecorderProcessClientTests
     }
 
     [Fact]
+    public async Task BrokenWriteReportsTheTransportFailureWithoutFaultingAnUnawaitedReply()
+    {
+        using var fixture = new Fixture();
+        var child = new FakeChild();
+        await using var client = new RecorderProcessClient(fixture.Helper, _ => child, fixture.BufferRoot);
+        Task? pending = null;
+        child.BeforeCommand = () =>
+        {
+            pending = PendingReplyTask(client);
+            throw new IOException("Synthetic pipe failure");
+        };
+
+        var error = await Assert.ThrowsAsync<RecorderClientException>(() => client.OpenAsync(Recording, fixture.Directory, TestToken));
+        Assert.Same(client.ClientFailure, error);
+        Assert.Equal("protocol_error", error.Reason);
+        Assert.Equal("helper-config", error.FailureStage);
+        Assert.False(error.NativeRequestRejected);
+        Assert.True(child.Exited);
+        Assert.NotNull(pending);
+        Assert.True(pending.IsCompletedSuccessfully);
+    }
+
+    [Fact]
+    public async Task HelperExitWithAnOutstandingSaveRemainsALocalFailure()
+    {
+        using var fixture = new Fixture();
+        var child = new FakeChild { HoldSave = true };
+        await using var client = new RecorderProcessClient(fixture.Helper, _ => child, fixture.BufferRoot);
+        await client.OpenAsync(Recording, fixture.Directory, TestToken);
+        var id = Guid.NewGuid();
+        var save = client.SaveAsync(new(id, DateTimeOffset.UtcNow, Recording, Path.Combine(fixture.Directory, $"{id:N}.mp4")), TestToken);
+        await child.SaveArrived.Task.WaitAsync(TimeSpan.FromSeconds(3), TestToken);
+        var pending = PendingReplyTask(client);
+        child.CompleteOutput();
+        var error = await Assert.ThrowsAsync<RecorderClientException>(() => save);
+        Assert.Equal("helper_exited", error.Reason);
+        Assert.False(error.NativeRequestRejected);
+        Assert.False(error.SaveCompletedWithoutMedia);
+        Assert.True(pending.IsCompletedSuccessfully);
+    }
+
+    [Fact]
     public async Task CancellationStopsExactOwnedChildAndFailsPendingSave()
     {
         using var fixture = new Fixture();
@@ -358,8 +400,10 @@ public sealed class RecorderProcessClientTests
         var id = Guid.NewGuid();
         var save = client.SaveAsync(new(id, DateTimeOffset.UtcNow, Recording, Path.Combine(fixture.Directory, $"{id:N}.mp4")), cancelled.Token);
         await child.SaveArrived.Task.WaitAsync(TimeSpan.FromSeconds(3), TestToken);
+        var pending = PendingReplyTask(client);
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => save);
+        Assert.True(pending.IsCompletedSuccessfully);
         Assert.True(child.Exited);
         Assert.True(child.Kills > 0);
         Assert.Single(child.Commands, command => command.GetProperty("command").GetString() == "save");
@@ -607,6 +651,14 @@ public sealed class RecorderProcessClientTests
         await client.StopAsync(TestToken);
     }
 
+    private static Task PendingReplyTask(RecorderProcessClient client)
+    {
+        var field = typeof(RecorderProcessClient).GetField("_pending", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var requests = (System.Collections.IDictionary)field.GetValue(client)!;
+        var completion = Assert.Single(requests.Values.Cast<object>());
+        return (Task)completion.GetType().GetProperty("Task")!.GetValue(completion)!;
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "WispRecorderClientTests", Guid.NewGuid().ToString("N"));
@@ -627,6 +679,7 @@ public sealed class RecorderProcessClientTests
         internal bool SilentSave { get; init; }
         internal bool WrongRequest { get; init; }
         internal bool HoldSave { get; init; }
+        internal Action? BeforeCommand { get; set; }
         internal bool ExitOnStop { get; init; }
         internal string? RejectSaveReason { get; init; }
         internal bool RejectedSaveLeavesFile { get; init; }
@@ -667,6 +720,7 @@ public sealed class RecorderProcessClientTests
         }
         private void Receive(byte[] bytes)
         {
+            BeforeCommand?.Invoke();
             using var document = JsonDocument.Parse(bytes);
             var command = document.RootElement.Clone(); Commands.Add(command);
             var name = command.GetProperty("command").GetString();

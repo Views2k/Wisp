@@ -160,10 +160,11 @@ namespace recorder::encoder
             }
         }
 
-        ComPtr<IMFMediaType> MediaType(bool compressed, const EncodeConfig& configuration)
+        ComPtr<IMFMediaType> MediaType(bool compressed, const EncodeConfig& configuration, IMFMediaType* advertised = nullptr)
         {
             ComPtr<IMFMediaType> type;
             Check(MFCreateMediaType(&type), "media_type_creation_failed");
+            if (advertised) Check(advertised->CopyAllItems(type.Get()), "media_type_attribute_failed");
             Check(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video), "media_type_attribute_failed");
             Check(type->SetGUID(MF_MT_SUBTYPE, compressed ? MFVideoFormat_H264 : MFVideoFormat_NV12), "media_type_attribute_failed");
             Check(MFSetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, configuration.width, configuration.height), "media_type_attribute_failed");
@@ -190,6 +191,40 @@ namespace recorder::encoder
                 Check(type->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE), "media_type_attribute_failed");
             }
             return type;
+        }
+
+        template<typename Transform>
+        bool SetInitialOutputType(Transform& transform, DWORD stream, const EncodeConfig& configuration,
+            UINT outputSamples, bool& retyped, DWORD status, DWORD bufferStatus)
+        {
+            if (retyped || outputSamples || status != 0 || bufferStatus != MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE)
+                return false;
+            const auto required = MediaType(true, configuration);
+            for (DWORD index = 0; index < 32; ++index)
+            {
+                ComPtr<IMFMediaType> offered;
+                const HRESULT next = transform.GetOutputAvailableType(stream, index, &offered);
+                if (next == MF_E_NO_MORE_TYPES) break;
+                Check(next, "encoder_output_type_changed");
+                GUID major{}, subtype{};
+                if (!offered || FAILED(offered->GetGUID(MF_MT_MAJOR_TYPE, &major)) || major != MFMediaType_Video ||
+                    FAILED(offered->GetGUID(MF_MT_SUBTYPE, &subtype)) || subtype != MFVideoFormat_H264) continue;
+                BOOL matches = FALSE;
+                Check(required->Compare(offered.Get(), MF_ATTRIBUTES_MATCH_INTERSECTION, &matches), "output_type_readback_failed");
+                if (!matches) continue;
+                // Advertised types may omit preset fields or add the encoder's sequence header.
+                const auto complete = MediaType(true, configuration, offered.Get());
+                const HRESULT set = transform.SetOutputType(stream, complete.Get(), 0);
+                if (set == MF_E_INVALIDMEDIATYPE) continue;
+                CheckCodecSuccess(set, "encoder_output_type_changed");
+                ComPtr<IMFMediaType> current;
+                Check(transform.GetOutputCurrentType(stream, &current), "output_type_readback_failed");
+                if (!current) return false;
+                Check(required->Compare(current.Get(), MF_ATTRIBUTES_MATCH_OUR_ITEMS, &matches), "output_type_readback_failed");
+                retyped = matches != FALSE;
+                return retyped;
+            }
+            return false;
         }
 
         void VerifyOutput(HardwareSession& session, const EncodeConfig& configuration, Evidence& evidence)
@@ -235,6 +270,7 @@ namespace recorder::encoder
             Require(requiredGopFrames == 0 || requiredGopFrames == 2 * configuration.frameRate, "gop_request_invalid");
             evidence.requestedGopFrames = requiredGopFrames;
             Require(device && !session.transform && candidateIndex <= 15, "invalid_initializer_arguments");
+            session.initialOutputRetyped = false;
             if (requireGameClosed) Require(!ForzaRunning(), "forza_running");
             ComPtr<IDXGIDevice> dxgi;
             Check(device->QueryInterface(IID_PPV_ARGS(&dxgi)), "device_dxgi_query_failed");
@@ -420,7 +456,7 @@ namespace recorder::encoder
             }
         }
 
-        void ReadOutput(HardwareSession& session, const EncodeConfig&, Evidence& evidence, FixtureObserver* observer,
+        void ReadOutput(HardwareSession& session, const EncodeConfig& configuration, Evidence& evidence, FixtureObserver* observer,
             LONGLONG expectedTime100ns, bool checksum, GopTracker* gop)
         {
             MFT_OUTPUT_STREAM_INFO info{};
@@ -445,7 +481,14 @@ namespace recorder::encoder
             if (output.pSample && output.pSample != owned.Get()) provided.Attach(output.pSample);
             ComPtr<IMFCollection> events;
             events.Attach(output.pEvents);
-            if (hr == MF_E_TRANSFORM_STREAM_CHANGE) throw Failure{ "encoder_output_type_changed", hr };
+            if (hr == MF_E_TRANSFORM_STREAM_CHANGE)
+            {
+                if (!SetInitialOutputType(*session.transform.Get(), session.outputId, configuration, evidence.outputSamples,
+                    session.initialOutputRetyped, status, output.dwStatus))
+                    throw Failure{ "encoder_output_type_changed", hr };
+                VerifyOutput(session, configuration, evidence);
+                return; // The next HaveOutput event owns the next ProcessOutput call.
+            }
             Check(hr, "hardware_process_output_failed");
             Require(output.pSample != nullptr &&
                 (output.dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE) != MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE,
@@ -854,6 +897,72 @@ namespace recorder::encoder
     UINT RunContractTests() noexcept
     {
         UINT passed = 0;
+        try
+        {
+            Runtime runtime;
+            runtime.Start();
+            struct Formats
+            {
+                std::array<ComPtr<IMFMediaType>, 3> offered;
+                ComPtr<IMFMediaType> selected;
+                DWORD queried = 0, setCalls = 0;
+                bool wrongReadback = false;
+                HRESULT GetOutputAvailableType(DWORD stream, DWORD index, IMFMediaType** type)
+                {
+                    ++queried;
+                    if (stream != 7) return E_INVALIDARG;
+                    if (index >= offered.size()) return MF_E_NO_MORE_TYPES;
+                    return offered[index].CopyTo(type);
+                }
+                HRESULT SetOutputType(DWORD stream, IMFMediaType* type, DWORD flags)
+                {
+                    if (stream != 7 || flags != 0) return E_INVALIDARG;
+                    ++setCalls;
+                    selected = type;
+                    return S_OK;
+                }
+                HRESULT GetOutputCurrentType(DWORD stream, IMFMediaType** type)
+                {
+                    if (stream != 7 || !selected) return E_INVALIDARG;
+                    return wrongReadback ? offered[0].CopyTo(type) : selected.CopyTo(type);
+                }
+            } formats;
+            EncodeConfig preset;
+            formats.offered[0] = MediaType(true, preset);
+            formats.offered[1] = MediaType(true, preset);
+            formats.offered[2] = MediaType(true, preset);
+            const BYTE header[] = { 0x67, 0x42 };
+            if (FAILED(formats.offered[0]->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_HEVC)) ||
+                FAILED(formats.offered[1]->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT2020)) ||
+                FAILED(formats.offered[2]->DeleteItem(MF_MT_FRAME_RATE)) ||
+                FAILED(formats.offered[2]->SetBlob(MF_MT_MPEG_SEQUENCE_HEADER, header, sizeof(header)))) return 0;
+            bool retyped = false;
+            const DWORD change = MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE;
+            if (SetInitialOutputType(formats, 7, preset, 1, retyped, 0, change) ||
+                SetInitialOutputType(formats, 7, preset, 0, retyped, MFT_PROCESS_OUTPUT_STATUS_NEW_STREAMS, change) ||
+                SetInitialOutputType(formats, 7, preset, 0, retyped, 0, MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE) ||
+                formats.queried != 0) return 0;
+            ++passed;
+            if (!SetInitialOutputType(formats, 7, preset, 0, retyped, 0, change) || !retyped ||
+                formats.queried != 3 || formats.setCalls != 1) return 0;
+            UINT32 rate = 0, denominator = 0, bytes = 0;
+            BYTE retained[sizeof(header)]{};
+            if (FAILED(MFGetAttributeRatio(formats.selected.Get(), MF_MT_FRAME_RATE, &rate, &denominator)) ||
+                rate != preset.frameRate || denominator != 1 ||
+                FAILED(formats.selected->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, retained, sizeof(retained), &bytes)) ||
+                bytes != sizeof(header) || !std::equal(std::begin(header), std::end(header), std::begin(retained))) return 0;
+            ++passed;
+            if (SetInitialOutputType(formats, 7, preset, 0, retyped, 0, change) || formats.queried != 3) return 0;
+            ++passed;
+            retyped = false;
+            formats.wrongReadback = true;
+            if (SetInitialOutputType(formats, 7, preset, 0, retyped, 0, change) || retyped) return 0;
+            ++passed;
+            formats.offered[2] = formats.offered[1];
+            if (SetInitialOutputType(formats, 7, preset, 0, retyped, 0, change) || formats.setCalls != 2) return 0;
+            ++passed;
+        }
+        catch (...) { return 0; }
         Options parsed;
         const wchar_t* defaults[]{ L"fixture" };
         if (!ParseOptions(1, defaults, parsed) || parsed.mode != Mode::Help) return 0;

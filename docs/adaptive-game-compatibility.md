@@ -60,6 +60,8 @@ Successful results retain addresses and small evidence hashes, not a full image 
 
 ## Evidence and remaining validation
 
+For a Tune compatibility fix, park the affected car with Forza in the foreground. Run `Wisp.UiReview.exe --tune-live-check --output artifacts/tune-check --expect-game-version <game-version>` from the checkout, using a fresh output directory and the exact four-part version from the affected installation. The report records the version from each capture and requires two complete, consistent reads of the current setup. Compare the reported values with the fitted settings in the game's Tune menu, using the same units. Record the platform, game version and result with the release evidence.
+
 Reference profiles were generated from Steam 6.440.853.0 and Store 3.440.853.0. Production discovery was exercised against retained images from Steam 6.461.691.0 and Store 3.461.691.0 without supplying the new address maps to discovery. The new maps were used only as the result oracle.
 
 - Steam: all 115 core, Tune and direct-gauge roles matched the independently established new map in a replay combining the retained image with 8,206 bytes of accepted live field evidence. Only the captured absolute type-slot pointer was rebased; code and property names were unchanged.

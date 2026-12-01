@@ -296,46 +296,6 @@ function Invoke-UpdaterGuardSmoke {
     [System.IO.Directory]::CreateDirectory($smokeDirectory) | Out-Null
 
     $smokeUpdaterPath = Join-Path $smokeDirectory 'Wisp.Updater.exe'
-    $backupPath = Join-Path $smokeDirectory 'previous-update-result.bin'
-    $localApplicationData = [Environment]::GetFolderPath(
-        [Environment+SpecialFolder]::LocalApplicationData)
-    if ([string]::IsNullOrWhiteSpace($localApplicationData)) {
-        throw 'The local application-data directory is unavailable for the updater smoke test.'
-    }
-    $resultDirectory = Join-Path $localApplicationData 'Wisp'
-    $resultPath = Join-Path $resultDirectory 'update-result.json'
-    $resultDirectoryExisted = Test-Path -LiteralPath $resultDirectory -PathType Container
-    if (Test-Path -LiteralPath $resultDirectory) {
-        $resultDirectoryItem = Get-Item -LiteralPath $resultDirectory -Force
-        if (-not $resultDirectoryItem.PSIsContainer -or
-            ($resultDirectoryItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw 'The updater diagnostic directory is not a regular local directory.'
-        }
-    }
-
-    $hadResult = Test-Path -LiteralPath $resultPath -PathType Leaf
-    if ((Test-Path -LiteralPath $resultPath) -and -not $hadResult) {
-        throw 'The updater diagnostic path is not a regular file.'
-    }
-    $previousHash = $null
-    $previousAttributes = $null
-    $previousCreationTime = $null
-    $previousWriteTime = $null
-    if ($hadResult) {
-        $resultItem = Get-Item -LiteralPath $resultPath -Force
-        if (($resultItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
-            throw 'The updater diagnostic file must not be a symbolic link.'
-        }
-        $previousHash = (Get-FileHash -LiteralPath $resultPath -Algorithm SHA256).Hash
-        $previousAttributes = $resultItem.Attributes
-        $previousCreationTime = $resultItem.CreationTimeUtc
-        $previousWriteTime = $resultItem.LastWriteTimeUtc
-        [System.IO.File]::Copy($resultPath, $backupPath, $false)
-        if ((Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash -ne $previousHash) {
-            throw 'The existing updater diagnostic could not be backed up for the smoke test.'
-        }
-    }
-
     try {
         [System.IO.File]::Copy($UpdaterPath, $smokeUpdaterPath, $false)
         if ((Get-FileHash -LiteralPath $smokeUpdaterPath -Algorithm SHA256).Hash -ne
@@ -348,6 +308,7 @@ function Invoke-UpdaterGuardSmoke {
         $startInfo.Arguments = '--packaging-smoke'
         $startInfo.UseShellExecute = $false
         $startInfo.CreateNoWindow = $true
+        $startInfo.RedirectStandardError = $true
         $process = [System.Diagnostics.Process]::Start($startInfo)
         if ($null -eq $process) {
             throw 'The staged update helper did not start for its guard smoke test.'
@@ -361,49 +322,17 @@ function Invoke-UpdaterGuardSmoke {
             if ($process.ExitCode -ne 2) {
                 throw "The staged update helper returned unexpected guard exit code $($process.ExitCode)."
             }
+            if ($process.StandardError.ReadToEnd().Trim() -cne 'UPDATE_ARGUMENTS') {
+                throw 'The staged update helper returned an unexpected guard diagnostic.'
+            }
         }
         finally {
             $process.Dispose()
         }
-
-        if (Test-Path -LiteralPath $resultPath -PathType Leaf) {
-            $diagnostic = ConvertFrom-Json `
-                -InputObject ([System.IO.File]::ReadAllText($resultPath)) `
-                -ErrorAction Stop
-            if ($diagnostic.schemaVersion -ne 1 -or $diagnostic.state -cne 'failed' -or
-                $diagnostic.sourceVersion -cne '' -or $diagnostic.targetVersion -cne '' -or
-                $diagnostic.errorCode -cne 'UPDATE_ARGUMENTS' -or
-                $diagnostic.message -cne 'The update helper received invalid arguments.') {
-                throw 'The staged update helper wrote an unexpected guard diagnostic.'
-            }
-        }
-        else {
-            throw 'The staged update helper wrote no guard diagnostic.'
-        }
     }
     finally {
-        if ($hadResult) {
-            [System.IO.File]::Copy($backupPath, $resultPath, $true)
-            [System.IO.File]::SetCreationTimeUtc($resultPath, $previousCreationTime)
-            [System.IO.File]::SetLastWriteTimeUtc($resultPath, $previousWriteTime)
-            [System.IO.File]::SetAttributes($resultPath, $previousAttributes)
-            if ((Get-FileHash -LiteralPath $resultPath -Algorithm SHA256).Hash -ne $previousHash) {
-                throw 'The updater diagnostic was not restored after the smoke test.'
-            }
-        }
-        elseif (Test-Path -LiteralPath $resultPath -PathType Leaf) {
-            [System.IO.File]::Delete($resultPath)
-        }
-
-        if (-not $resultDirectoryExisted -and (Test-Path -LiteralPath $resultDirectory -PathType Container) -and
-            [System.IO.Directory]::GetFileSystemEntries($resultDirectory).Length -eq 0) {
-            [System.IO.Directory]::Delete($resultDirectory, $false)
-        }
         if (Test-Path -LiteralPath $smokeUpdaterPath -PathType Leaf) {
             [System.IO.File]::Delete($smokeUpdaterPath)
-        }
-        if (Test-Path -LiteralPath $backupPath -PathType Leaf) {
-            [System.IO.File]::Delete($backupPath)
         }
         if ((Test-Path -LiteralPath $smokeDirectory -PathType Container) -and
             [System.IO.Directory]::GetFileSystemEntries($smokeDirectory).Length -eq 0) {
