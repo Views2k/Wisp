@@ -293,6 +293,7 @@ internal sealed class NativeAdaptiveResolver
             normalized.AsSpan(relocation.Offset, relocation.Width).Clear();
         }
         if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(normalized), signature.Hash)) return false;
+        if (!EnumArgumentsAgree(signature, bytes)) return false;
         if (remember)
         {
             _image.Remember(rva, bytes);
@@ -303,6 +304,24 @@ internal sealed class NativeAdaptiveResolver
             foreach (var relocation in signature.Relocations)
                 if (relocation.Kind == EnumArgumentKind) BindEnumArgument(relocation.ReferenceValue, bytes[relocation.Offset]);
                 else if (relocation.Kind != ThreadLocalSlotKind) BindRelationship(relocation.TargetRva, Target(signature, rva, relocation));
+        }
+        return true;
+    }
+
+    // A value outside the limit, or one that differs from the value already found for the same
+    // member, makes this a changed reader like any other changed byte. A required guard is then
+    // rejected, and an optional anchor or an alternative binding is passed over.
+    private bool EnumArgumentsAgree(Signature signature, ReadOnlySpan<byte> bytes)
+    {
+        Dictionary<byte, byte>? found = null;
+        foreach (var relocation in signature.Relocations)
+        {
+            if (relocation.Kind != EnumArgumentKind) continue;
+            var current = bytes[relocation.Offset];
+            if (Math.Abs(current - relocation.ReferenceValue) > EnumArgumentShiftLimit ||
+                _enumArguments.TryGetValue(relocation.ReferenceValue, out var bound) && bound != current) return false;
+            found ??= [];
+            if (!found.TryAdd(relocation.ReferenceValue, current) && found[relocation.ReferenceValue] != current) return false;
         }
         return true;
     }
