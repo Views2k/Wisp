@@ -45,6 +45,17 @@ public sealed partial class AppController
             var result = _tuneCapture is { } capture ? await capture.RequestSnapshotAsync(token)
                 : new TuneCaptureResult(null, TuneCaptureStatus.Unavailable,
                     "Current-car reading is unavailable in this preview. Saved tunes can still be opened.");
+            if (_tuneCapture is not null && _compatibilityUpdates.IsConfigured)
+            {
+                void ObserveCapture()
+                {
+                    if (!_disposed && !token.IsCancellationRequested)
+                        _compatibilitySchedule.ObserveTuneCapture(result);
+                }
+
+                if (_dispatcher.CheckAccess()) ObserveCapture();
+                else if (!_dispatcher.HasShutdownStarted) _ = _dispatcher.InvokeAsync(ObserveCapture);
+            }
             var outcome = _tuneCapture is null || result.Incident?.Reason == "not_ready" ? "idle" :
                 result.Success && result.Snapshot is { IsComplete: true } ? "success" : result.Success ? "unknown" : result.Status switch
                 {

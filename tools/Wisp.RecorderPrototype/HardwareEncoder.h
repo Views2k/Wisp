@@ -39,7 +39,7 @@ namespace recorder::encoder
         EncodeConfig configuration{};
     };
 
-    // Parsing and contract tests do not initialize COM, MF, graphics or capture.
+    // Parsing initializes nothing. Contract tests start COM and Media Foundation, and no graphics or capture.
     bool ParseOptions(int argc, const wchar_t* const* argv, Options& result) noexcept;
     UINT RunContractTests() noexcept; // Zero denotes failure; otherwise checks passed.
 
@@ -106,6 +106,7 @@ namespace recorder::encoder
         DWORD inputId = 0;
         DWORD outputId = 0;
         bool streaming = false;
+        bool initialOutputRetyped = false;
         HardwareSession() = default;
         ~HardwareSession();
         HardwareSession(const HardwareSession&) = delete;

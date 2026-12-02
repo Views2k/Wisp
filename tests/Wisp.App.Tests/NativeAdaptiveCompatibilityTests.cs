@@ -20,6 +20,85 @@ public sealed class NativeAdaptiveCompatibilityTests
         Assert.Throws<InvalidDataException>(() => NativeAdaptiveResolver.CheckThreadLocalSlots(new HashSet<uint> { 0x10000 }));
     }
 
+    [Fact]
+    public void EnumArgumentsMustBeAnOrderPreservingRenumberingWithinTheLimit()
+    {
+        NativeAdaptiveResolver.CheckEnumArguments(new Dictionary<byte, byte>());
+        NativeAdaptiveResolver.CheckEnumArguments(new Dictionary<byte, byte> { [0x0c] = 0x0c, [0x12] = 0x12 });
+        // Store 3.498.592.0: one member added below 0x0C moved every later member up by one.
+        NativeAdaptiveResolver.CheckEnumArguments(new Dictionary<byte, byte> { [0x0c] = 0x0d, [0x12] = 0x13, [0x17] = 0x18, [0x25] = 0x26 });
+        NativeAdaptiveResolver.CheckEnumArguments(new Dictionary<byte, byte> { [0x05] = 0x05, [0x0c] = 0x0d, [0x25] = 0x27 });
+        Assert.Throws<InvalidDataException>(() => NativeAdaptiveResolver.CheckEnumArguments(new Dictionary<byte, byte> { [0x0c] = 0x13, [0x12] = 0x13 }));
+        Assert.Throws<InvalidDataException>(() => NativeAdaptiveResolver.CheckEnumArguments(new Dictionary<byte, byte> { [0x0c] = 0x13, [0x12] = 0x0d }));
+        Assert.Throws<InvalidDataException>(() => NativeAdaptiveResolver.CheckEnumArguments(new Dictionary<byte, byte> { [0x0c] = 0x15 }));
+    }
+
+    [Theory]
+    [InlineData(0x0c, 0x17, 0x0c, true)] // The reference values.
+    [InlineData(0x0d, 0x18, 0x0d, true)] // Renumbered by an added member.
+    [InlineData(0x0d, 0x18, 0x0c, false)] // One member with two numbers.
+    [InlineData(0x18, 0x17, 0x18, false)] // Order not preserved.
+    [InlineData(0x2c, 0x37, 0x2c, false)] // Moved further than one update renumbers.
+    public void ARenumberedEnumArgumentResolvesOnlyWhenEveryReaderAgrees(byte first, byte second, byte third, bool valid)
+    {
+        var fixture = new Fixture(enumArguments: true);
+        fixture.Bytes[0x1120 + 1] = first;
+        fixture.Bytes[0x1120 + 3] = second;
+        fixture.Bytes[0x1120 + 5] = third;
+        if (valid) Assert.Equal(0x1120U, fixture.Resolve()["/leadVtableRva"]);
+        else Assert.Throws<InvalidDataException>(() => fixture.Resolve());
+    }
+
+    [Fact]
+    public void AChangedInstructionBesideARenumberedEnumArgumentIsRejected()
+    {
+        var fixture = new Fixture(enumArguments: true);
+        fixture.Bytes[0x1120 + 1] = 0x0d;
+        fixture.Bytes[0x1120 + 3] = 0x18;
+        fixture.Bytes[0x1120 + 5] = 0x0d;
+        fixture.Bytes[0x1120 + 2] ^= 1; // The opcode that loads the second argument.
+        Assert.Throws<InvalidDataException>(() => fixture.Resolve());
+    }
+
+    [Theory]
+    [InlineData(0x0d, 0x18, 0x0c)] // One member with two numbers.
+    [InlineData(0x18, 0x17, 0x18)] // Order not preserved.
+    [InlineData(0x2c, 0x37, 0x2c)] // Moved further than one update renumbers.
+    public void AnEnumArgumentThatDoesNotFitLeavesTheRoleToItsAlternativeBinding(byte first, byte second, byte third)
+    {
+        var fixture = new Fixture(enumArguments: true);
+        fixture.Bytes[0x1120 + 1] = first;
+        fixture.Bytes[0x1120 + 3] = second;
+        fixture.Bytes[0x1120 + 5] = third;
+        // A second reader of the same threshold without enum arguments: nop; lea rcx, [rip+rel32]; ret.
+        var alternative = Convert.FromHexString("90488D0D00000000C3");
+        alternative.CopyTo(fixture.Bytes, 0x1200);
+        fixture.Write32(0x1200 + 4, 0x3580 - (0x1200 + 8));
+        var profile = JsonNode.Parse(fixture.Profile.RootElement.GetRawText())!.AsObject();
+        profile["signatures"]!.AsArray().Add(JsonNode.Parse(JsonSerializer.Serialize(new
+        {
+            id = "alternative",
+            referenceRva = 0x1180,
+            length = alternative.Length,
+            normalizedSha256 = Convert.ToHexString(SHA256.HashData(alternative)),
+            anchorOffset = 0,
+            anchorHex = "90488D0D",
+            section = "code",
+            relocations = new[] { new { offset = 4, width = 4, next = 8, kind = "relative", targetRva = 0x3500, expectedTargetSection = "readonly" } }
+        })));
+        profile["bindings"] = JsonNode.Parse(JsonSerializer.Serialize(new object[]
+        {
+            new { path = "/thresholdRva", kind = "reference", signature = "reader", operandOffset = 15 },
+            new { path = "/thresholdRva", kind = "reference", signature = "alternative", operandOffset = 4 }
+        }));
+        profile["checks"] = new JsonArray();
+        using var document = JsonDocument.Parse(profile.ToJsonString());
+
+        var resolved = new NativeAdaptiveResolver(fixture.Image(), document.RootElement).Resolve();
+
+        Assert.Equal(0x3580U, resolved["/thresholdRva"]);
+    }
+
     private static int _nextProcess = 600_000;
 
     [Theory]
@@ -255,7 +334,7 @@ public sealed class NativeAdaptiveCompatibilityTests
         internal bool RejectReads { get; init; }
         internal JsonDocument Profile { get; }
 
-        internal Fixture()
+        internal Fixture(bool enumArguments = false)
         {
             Write16(0, 0x5a4d); Write32(0x3c, 0x80); Write32(0x80, 0x4550);
             Write16(0x84, 0x8664); Write16(0x86, 3); Write16(0x94, 0xf0);
@@ -263,26 +342,37 @@ public sealed class NativeAdaptiveCompatibilityTests
             Section(0, ".text", 0x1000, 0x2000, 0x60000020);
             Section(1, ".rdata", 0x3000, 0x2000, 0x40000040);
             Section(2, ".data", 0x5000, 0x2000, 0xc0000040);
-            var body = Convert.FromHexString("8B8120000000488D1500000000C3");
+            // With enum arguments the reader starts with three "mov dl, imm8" instructions.
+            var prefix = enumArguments ? 6 : 0;
+            var body = Convert.FromHexString((enumArguments ? "B20CB217B20C" : "") + "8B8120000000488D1500000000C3");
             body.CopyTo(Bytes, 0x1120);
-            Write32(0x1120 + 9, 0x3580 - (0x1120 + 13));
+            Write32(0x1120 + prefix + 9, 0x3580 - (0x1120 + prefix + 13));
+            var normalized = body.ToArray();
+            object[] relocations = [new { offset = prefix + 9, width = 4, next = prefix + 13, kind = "relative", targetRva = 0x3500, expectedTargetSection = "readonly" }];
+            if (enumArguments)
+                foreach (var offset in new[] { 1, 3, 5 })
+                {
+                    relocations = [.. relocations, new { offset, width = 1, next = offset + 1, kind = "enumArgument", targetRva = 0,
+                        expectedTargetSection = "none", referenceValue = body[offset] }];
+                    normalized[offset] = 0;
+                }
             var signature = new
             {
                 id = "reader",
                 referenceRva = 0x1100,
                 length = body.Length,
-                normalizedSha256 = Convert.ToHexString(SHA256.HashData(body)),
-                anchorOffset = 0,
+                normalizedSha256 = Convert.ToHexString(SHA256.HashData(normalized)),
+                anchorOffset = prefix,
                 anchorHex = "8B8120000000488D15",
                 section = "code",
-                relocations = new[] { new { offset = 9, width = 4, next = 13, kind = "relative", targetRva = 0x3500, expectedTargetSection = "readonly" } }
+                relocations
             };
             Profile = JsonDocument.Parse(JsonSerializer.Serialize(new
             {
                 schemaVersion = 1,
                 signatures = new[] { signature },
                 bindings = new object[] {
-                    new { path = "/thresholdRva", kind = "reference", signature = "reader", operandOffset = 9 },
+                    new { path = "/thresholdRva", kind = "reference", signature = "reader", operandOffset = prefix + 9 },
                     new { path = "/leadVtableRva", kind = "signature", signature = "reader" }
                 },
                 checks = new object[] { new { path = "/leadVtableRva", kind = "bytes", signature = "reader" } }

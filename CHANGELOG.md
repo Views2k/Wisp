@@ -2,6 +2,15 @@
 
 Notable changes to Wisp are recorded here.
 
+## 2.7.8 - 2026-12-01
+
+- Reading the current car’s tune works again on Forza Horizon 6 build 3.498.592.0 (Xbox app / Microsoft Store).
+- When Wisp cannot verify the Tune reader for a game build, it checks for a compatibility update without waiting for the next scheduled check.
+- The HUD recovers when Windows restarts desktop composition while a frame is being shown.
+- Recording starts on graphics cards that change the video output format before the first encoded frame.
+- A recorder failure is reported with its original cause when the recorder closes during a request.
+- Starting the update helper by itself no longer replaces the result of an installation that is waiting to be reported.
+
 ## 2.7.7 - 2026-11-26
 
 - Winter mode is on by default. Ice-blue snowflakes fall and fade behind the dashboard readouts. Turn Winter mode off in Extras to return to wisps.

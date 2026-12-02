@@ -1,3 +1,4 @@
+using Wisp.App.Tunes;
 using Wisp.Core;
 
 namespace Wisp.App;
@@ -19,6 +20,9 @@ internal sealed class NativeCompatibilityUpdateSchedule
     private bool _unsupported;
     private bool _checking;
     private int _retryIndex;
+    private bool _tuneCheckRequested;
+    private DateTimeOffset _tuneAllowedAt = DateTimeOffset.MinValue;
+    private int _tuneRetryIndex;
 
     internal void ObserveBuild(NativeAssistProviderStatus status, string identity, DateTimeOffset now)
     {
@@ -37,8 +41,20 @@ internal sealed class NativeCompatibilityUpdateSchedule
         // Menus, absent telemetry and game restarts must not restart the retry cadence.
     }
 
+    internal void ObserveTuneCapture(TuneCaptureResult result)
+    {
+        if (result.Status == TuneCaptureStatus.UnsupportedBuild &&
+            result.Incident is { Category: "tune", FailureStage: "tune-read", Reason: "compatibility-unavailable" })
+            _tuneCheckRequested = true;
+        else if (result.Success)
+        {
+            _tuneCheckRequested = false;
+            _tuneRetryIndex = 0;
+        }
+    }
+
     internal bool IsDue(DateTimeOffset now) => !_checking && now >= _automaticAllowedAt &&
-        (now >= _routineAt || _unsupported && now >= _unsupportedAt);
+        (now >= _routineAt || _unsupported && now >= _unsupportedAt || _tuneCheckRequested && now >= _tuneAllowedAt);
 
     // Manual checks bypass the automatic delay and join the transport's existing operation.
     // Only its first caller owns the completion that advances this schedule.
@@ -56,6 +72,14 @@ internal sealed class NativeCompatibilityUpdateSchedule
         var retry = RetryIntervals[_retryIndex];
         var waitingForBuild = _unsupportedAt != DateTimeOffset.MaxValue;
         _routineAt = now + (success ? TimeSpan.FromDays(1) : retry);
+        // One completed feed check covers every explicit Tune request observed through completion.
+        if (_tuneCheckRequested)
+        {
+            _tuneCheckRequested = false;
+            _tuneAllowedAt = now + RetryIntervals[_tuneRetryIndex];
+            _tuneRetryIndex = Math.Min(_tuneRetryIndex + 1, RetryIntervals.Length - 1);
+        }
+        if (!success && _tuneAllowedAt < _routineAt) _tuneAllowedAt = _routineAt;
         if (waitingForBuild) _unsupportedAt = now + retry;
         if (!success || waitingForBuild)
             _retryIndex = Math.Min(_retryIndex + 1, RetryIntervals.Length - 1);

@@ -1,3 +1,4 @@
+using Wisp.App.Tunes;
 using Wisp.Core;
 using Xunit;
 
@@ -131,6 +132,86 @@ public sealed class NativeCompatibilityUpdateScheduleTests
         Assert.False(schedule.IsDue(second.AddSeconds(59)));
         Assert.True(schedule.IsDue(second.AddMinutes(1)));
     }
+
+    [Fact]
+    public void UnsupportedTuneWithReadyHudGetsOneCheckAtTheAutomaticFloor()
+    {
+        var schedule = CheckedSuccessfully();
+        var observed = Start.AddSeconds(2);
+        schedule.ObserveTuneCapture(UnsupportedTune());
+        schedule.ObserveBuild(NativeAssistProviderStatus.Ready, "verified", observed);
+        Assert.False(schedule.IsDue(Start.AddSeconds(59)));
+        var due = Start.AddMinutes(1);
+        Assert.True(schedule.IsDue(due));
+        Assert.True(schedule.TryBeginCheck(due));
+        schedule.ObserveTuneCapture(UnsupportedTune());
+        Assert.False(schedule.IsDue(due.AddSeconds(5)));
+        schedule.CompleteCheck(due.AddSeconds(10), success: true);
+        Assert.False(schedule.IsDue(due.AddHours(1)));
+        Assert.True(schedule.IsDue(due.AddSeconds(10).AddDays(1)));
+    }
+
+    [Theory]
+    [InlineData(TuneCaptureStatus.UnsupportedBuild, false, "compatibility-unavailable")]
+    [InlineData(TuneCaptureStatus.UnsupportedBuild, true, "layout-unverified")]
+    [InlineData(TuneCaptureStatus.Unavailable, true, "compatibility-unavailable")]
+    public void OtherCaptureOutcomesKeepTheDailyCheck(TuneCaptureStatus status, bool reading, string reason)
+    {
+        var schedule = CheckedSuccessfully();
+        var stage = reading ? TuneCaptureStage.ReadTune : TuneCaptureStage.OpenGame;
+        var result = new TuneCaptureResult(null, status, "") { Incident = TuneCaptureService.TuneIncident(stage, reason) };
+        schedule.ObserveTuneCapture(result);
+        Assert.False(schedule.IsDue(Start.AddHours(2)));
+    }
+
+    [Fact]
+    public void VerifiedTuneCaptureClearsAPendingCheck()
+    {
+        var schedule = CheckedSuccessfully();
+        schedule.ObserveTuneCapture(UnsupportedTune());
+        schedule.ObserveTuneCapture(new TuneCaptureResult(Wisp.UiReview.TuneUiFixture.Read(), TuneCaptureStatus.Ready, ""));
+        Assert.False(schedule.IsDue(Start.AddHours(2)));
+    }
+
+    [Fact]
+    public void RepeatedUnsupportedTuneRequestsFollowBackoffAndDoNotStartAPollingLoop()
+    {
+        var schedule = CheckedSuccessfully();
+        var now = Start.AddHours(1);
+        foreach (var minutes in new[] { 1, 5, 15, 60, 60 })
+        {
+            schedule.ObserveTuneCapture(UnsupportedTune());
+            Assert.True(schedule.IsDue(now));
+            Assert.True(schedule.TryBeginCheck(now));
+            schedule.CompleteCheck(now, success: true);
+            var next = now.AddMinutes(minutes);
+            Assert.False(schedule.IsDue(next));
+            schedule.ObserveTuneCapture(UnsupportedTune());
+            schedule.ObserveBuild(NativeAssistProviderStatus.Ready, "verified", now);
+            Assert.False(schedule.IsDue(next.AddTicks(-1)));
+            Assert.True(schedule.IsDue(next));
+            now = next;
+        }
+    }
+
+    [Fact]
+    public void UnsupportedTuneDoesNotShortenAnExistingTransportRetry()
+    {
+        var schedule = new NativeCompatibilityUpdateSchedule();
+        Assert.True(schedule.TryBeginCheck(Start));
+        schedule.CompleteCheck(Start, success: false);
+        var next = Start.AddMinutes(1);
+        Assert.True(schedule.TryBeginCheck(next));
+        schedule.CompleteCheck(next, success: false);
+        schedule.ObserveTuneCapture(UnsupportedTune());
+        Assert.False(schedule.IsDue(next.AddMinutes(5).AddTicks(-1)));
+        Assert.True(schedule.IsDue(next.AddMinutes(5)));
+    }
+
+    private static TuneCaptureResult UnsupportedTune() => new(null, TuneCaptureStatus.UnsupportedBuild, "")
+    {
+        Incident = TuneCaptureService.TuneIncident(TuneCaptureStage.ReadTune, "compatibility-unavailable")
+    };
 
     [Fact]
     public void ManualChecksBypassDelayButJoinOneScheduledOperation()

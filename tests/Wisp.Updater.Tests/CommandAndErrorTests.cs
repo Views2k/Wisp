@@ -49,6 +49,25 @@ public sealed class CommandAndErrorTests
     }
 
     [Fact]
+    public void InvalidInvocationLeavesThePendingInstallationResultAlone()
+    {
+        var directory = Directory.CreateTempSubdirectory("wisp-updater-arguments-");
+        try
+        {
+            var application = new UpdaterApplication();
+            var result = Path.Combine(directory.FullName, "Wisp", "update-result.json");
+            Assert.Equal((int)UpdaterExitCode.InvalidRequest, application.Run([], directory.FullName));
+            Assert.False(File.Exists(result));
+            Directory.CreateDirectory(Path.GetDirectoryName(result)!);
+            File.WriteAllText(result, """{"schemaVersion":1,"state":"installed","targetVersion":"2.7.7"}""");
+            var original = File.ReadAllBytes(result);
+            Assert.Equal((int)UpdaterExitCode.InvalidRequest, application.Run(["--invalid"], directory.FullName));
+            Assert.Equal(original, File.ReadAllBytes(result));
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    [Fact]
     public void ResultFileIsAtomicLocalConciseAndHasNoUtf8Bom()
     {
         var root = Path.Combine(Path.GetTempPath(), "Wisp.Updater.Tests", Guid.NewGuid().ToString("N"));

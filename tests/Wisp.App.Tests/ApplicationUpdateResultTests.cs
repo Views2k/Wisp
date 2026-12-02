@@ -5,6 +5,14 @@ namespace Wisp.App.Tests;
 
 public sealed class ApplicationUpdateResultTests
 {
+    [Fact]
+    public void StandaloneHelperRejectionIsConsumedWithoutReportingAnInstall()
+    {
+        using var layout = new ResultLayout("""{"schemaVersion":1,"state":"failed","sourceVersion":"","targetVersion":"","errorCode":"UPDATE_ARGUMENTS","recoveryState":"application-still-running"}""");
+        Assert.False(ApplicationUpdateLauncher.TryConsumeResult(layout.Root, out _));
+        Assert.False(File.Exists(layout.ResultPath));
+    }
+
     [Theory]
     [InlineData("UPDATE_INSTALLER_EXIT_FAILED", "restarted", 5u, "update-installer-exit-failed")]
     [InlineData("UPDATE_INSTALLER_HASH_MISMATCH", "application-still-running", null, "update-installer-hash-mismatch")]

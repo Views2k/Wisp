@@ -302,26 +302,33 @@ internal sealed class HudNativeHost : IDisposable
     private void OnPresented(HudWindowSnapshot presented)
     {
         if (_window.Dispatcher.HasShutdownStarted) return;
-        _window.Dispatcher.BeginInvoke(new Action(() =>
+        _window.Dispatcher.BeginInvoke(new Action(() => ApplyPresented(presented)));
+    }
+    private void ApplyPresented(HudWindowSnapshot presented)
+    {
+        if (_disposed || _failed || _retryPending || _hostRecovery.RebuildPending || _snapshot is null || !presented.CompatibleWith(_snapshot)) return;
+        try { _compositionWindow?.SetLayoutCloaked(!_interactive); }
+        catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
+        { OnHostFailure(error.HResult); return; }
+        _recovery.Reset();
+        _hostRecovery.Presented();
+        var visibleIds = presented.Layers.Select(layer => layer.Id).ToHashSet();
+        foreach (var source in _sources)
         {
-            if (_disposed || _failed || _hostRecovery.RebuildPending || _snapshot is null || !presented.CompatibleWith(_snapshot)) return;
-            _recovery.Reset();
-            _hostRecovery.Presented();
-            try { _compositionWindow?.SetLayoutCloaked(!_interactive); }
-            catch (Exception error) when (error is not OutOfMemoryException and not StackOverflowException)
-            { OnHostFailure(error.HResult); return; }
-            var visibleIds = presented.Layers.Select(layer => layer.Id).ToHashSet();
-            foreach (var source in _sources)
-            {
-                if (!visibleIds.Contains(source.Id) || IsPresented(source.Control)) continue;
-                source.Control.SetValue(PresentedProperty, true);
-            }
-            if (_vm is not null) _vm.ReportRendererHost(this, RendererHostState.Ready, _vm.ActiveCpuRendering
-                ? "HUD renderer: CPU (WARP) / DirectComposition" : "HUD renderer: Direct3D 11 / DirectComposition");
-        }));
+            if (!visibleIds.Contains(source.Id) || IsPresented(source.Control)) continue;
+            source.Control.SetValue(PresentedProperty, true);
+        }
+        if (_vm is not null) _vm.ReportRendererHost(this, RendererHostState.Ready, _vm.ActiveCpuRendering
+            ? "HUD renderer: CPU (WARP) / DirectComposition" : "HUD renderer: Direct3D 11 / DirectComposition");
     }
     private void OnHostFailure(int hresult)
     {
+        // The desktop compositor can restart between presenting the frame and cloaking its layout window.
+        if (unchecked((uint)hresult) is 0xD0000701u or 0x80263001u) // STATUS_MESSAGE_LOST, DWM_E_COMPOSITIONDISABLED
+        {
+            RetryHostWindow(hresult, "desktop composition");
+            return;
+        }
         DebugLogging.HealthContextRecorder.Current.RecordRendererFailure(hresult, DebugLogging.HealthFailureStage.RendererHost);
         OnStatus(false, hresult);
     }
@@ -329,11 +336,12 @@ internal sealed class HudNativeHost : IDisposable
     // A host-window Win32 call failed; HudNativeHostRecovery bounds the retries, the rebuild on the
     // next game attach and the retirement. The report names the call and carries HRESULT_FROM_WIN32
     // of its error code, once per episode, since every Win32Exception reports E_FAIL itself.
-    private void OnHostInterop(Win32Exception error)
+    private void OnHostInterop(Win32Exception error) =>
+        RetryHostWindow(NativeHostInteropException.FailureCodeOf(error), NativeHostInteropException.CallOf(error));
+
+    private void RetryHostWindow(int hresult, string call)
     {
         if (_disposed || _failed || _retryPending || _hostRecovery.RebuildPending) return;
-        var hresult = NativeHostInteropException.FailureCodeOf(error);
-        var call = NativeHostInteropException.CallOf(error);
         if (_hostRecovery.Retries == 0)
             DebugLogging.HealthContextRecorder.Current.RecordRendererFailure(hresult, DebugLogging.HealthFailureStage.RendererHost);
         switch (_hostRecovery.Fail())

@@ -28,9 +28,9 @@ internal sealed class WindowsUpdateReadySignal : IUpdateReadySignal
 
 internal sealed class UpdaterApplication
 {
-    internal int Run(string[] args)
+    internal int Run(string[] args, string? localApplicationDataPath = null)
     {
-        var localApplicationDataPath = Environment.GetFolderPath(
+        localApplicationDataPath ??= Environment.GetFolderPath(
             Environment.SpecialFolder.LocalApplicationData);
         var resultFile = new UpdateResultFile(localApplicationDataPath);
         ValidatedUpdateRequest? request = null;
@@ -70,6 +70,13 @@ internal sealed class UpdaterApplication
                 return (int)exception.ExitCode;
             }
             return (int)UpdaterExitCode.Success;
+        }
+        catch (UpdateFailureException exception) when (exception.ErrorCode == "UPDATE_ARGUMENTS")
+        {
+            // No update was requested. Leave any previous install result for Wisp to consume.
+            try { Console.Error.WriteLine(exception.ErrorCode); }
+            catch (IOException) { }
+            return (int)exception.ExitCode;
         }
         catch (UpdateFailureException exception)
         {
