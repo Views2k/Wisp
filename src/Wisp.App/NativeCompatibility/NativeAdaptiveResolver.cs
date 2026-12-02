@@ -14,6 +14,12 @@ internal sealed class NativeAdaptiveResolver
     // like an address operand, but it has no target; every reader must carry the same value.
     internal const string ThreadLocalSlotKind = "threadLocalSlot";
     internal const uint ThreadLocalSlotLimit = 0x10000;
+    // A one-byte enumeration member the game passes to a call. A game update that adds a member
+    // renumbers the members after it and changes nothing else in the reader (Store 3.498.592.0
+    // moved 30 such bytes in three Tune guards up by one). The byte is masked, it has no target,
+    // and the values found must be a consistent, order-preserving renumbering of the reference.
+    internal const string EnumArgumentKind = "enumArgument";
+    internal const int EnumArgumentShiftLimit = 8;
     private readonly NativeAdaptiveImage _image;
     private readonly JsonElement _profile;
     private readonly Dictionary<string, Signature> _signatures;
@@ -21,6 +27,7 @@ internal sealed class NativeAdaptiveResolver
     private readonly Dictionary<string, uint> _resolved = new(StringComparer.Ordinal);
     private readonly Dictionary<uint, uint> _relationships = [];
     private readonly Dictionary<string, uint> _matched = new(StringComparer.Ordinal);
+    private readonly Dictionary<byte, byte> _enumArguments = [];
     private readonly HashSet<string>? _activePaths;
     private readonly HashSet<string>? _capabilities;
     private readonly JsonElement? _gaugeFieldProfile;
@@ -99,6 +106,7 @@ internal sealed class NativeAdaptiveResolver
                     throw new InvalidDataException("Adaptive table changed: " + group.Key);
         ValidateFields();
         ValidateRelationships();
+        CheckEnumArguments(_enumArguments);
         return _resolved;
     }
 
@@ -114,6 +122,7 @@ internal sealed class NativeAdaptiveResolver
         var resolved = _resolved.ToArray();
         var relationships = _relationships.ToArray();
         var matched = _matched.ToArray();
+        var enumArguments = _enumArguments.ToArray();
         var active = _activePaths.ToArray();
         var proof = _image.SaveProof();
         _capabilities.Add(capability);
@@ -135,6 +144,8 @@ internal sealed class NativeAdaptiveResolver
             foreach (var entry in relationships) _relationships.Add(entry.Key, entry.Value);
             _matched.Clear();
             foreach (var entry in matched) _matched.Add(entry.Key, entry.Value);
+            _enumArguments.Clear();
+            foreach (var entry in enumArguments) _enumArguments.Add(entry.Key, entry.Value);
             _image.RestoreProof(proof);
             return false;
         }
@@ -269,7 +280,7 @@ internal sealed class NativeAdaptiveResolver
         var normalized = bytes.ToArray();
         foreach (var relocation in signature.Relocations)
         {
-            if (relocation.Kind == ThreadLocalSlotKind)
+            if (relocation.Kind is ThreadLocalSlotKind or EnumArgumentKind)
             {
                 normalized.AsSpan(relocation.Offset, relocation.Width).Clear();
                 continue;
@@ -290,9 +301,30 @@ internal sealed class NativeAdaptiveResolver
             _matched[signature.Id] = rva;
             BindRelationship(signature.ReferenceRva, rva);
             foreach (var relocation in signature.Relocations)
-                if (relocation.Kind != ThreadLocalSlotKind) BindRelationship(relocation.TargetRva, Target(signature, rva, relocation));
+                if (relocation.Kind == EnumArgumentKind) BindEnumArgument(relocation.ReferenceValue, bytes[relocation.Offset]);
+                else if (relocation.Kind != ThreadLocalSlotKind) BindRelationship(relocation.TargetRva, Target(signature, rva, relocation));
         }
         return true;
+    }
+
+    private void BindEnumArgument(byte reference, byte current)
+    {
+        if (_enumArguments.TryGetValue(reference, out var existing) && existing != current)
+            throw new InvalidDataException("Adaptive enumerated argument differs between readers");
+        _enumArguments[reference] = current;
+    }
+
+    // Members keep their order when the enumeration grows or shrinks, and a single update moves
+    // them by a few places at most. Anything else is a changed call, not a renumbered one.
+    internal static void CheckEnumArguments(IReadOnlyDictionary<byte, byte> arguments)
+    {
+        var previous = -1;
+        foreach (var (reference, current) in arguments.OrderBy(a => a.Key))
+        {
+            if (Math.Abs(current - reference) > EnumArgumentShiftLimit || current <= previous)
+                throw new InvalidDataException("Adaptive enumerated argument changed");
+            previous = current;
+        }
     }
 
     private void BindRelationship(uint previous, uint current)
@@ -712,12 +744,15 @@ internal sealed class NativeAdaptiveResolver
             Relocations = value.GetProperty("relocations").EnumerateArray().Select(r => new Relocation(
                 r.GetProperty("offset").GetInt32(), r.GetProperty("width").GetInt32(), r.GetProperty("next").GetInt32(),
                 r.GetProperty("kind").GetString()!, r.GetProperty("targetRva").GetUInt32(), r.GetProperty("expectedTargetSection").GetString()!,
-                r.TryGetProperty("internalOffset", out var inner) && inner.ValueKind == JsonValueKind.Number ? inner.GetUInt32() : null)).ToArray();
+                r.TryGetProperty("internalOffset", out var inner) && inner.ValueKind == JsonValueKind.Number ? inner.GetUInt32() : null,
+                r.TryGetProperty("referenceValue", out var reference) ? reference.GetByte() : (byte)0)).ToArray();
             if (Length is < 1 or > 8192 || Hash.Length != 32 || AnchorOffset < 0 || AnchorOffset > Length - Anchor.Length ||
                 CanDiscover && Anchor.Length < 4 || Relocations.Any(r => r.Width is not (1 or 4 or 8) || r.Offset < 0 ||
                     r.Offset > Length - r.Width || r.Kind == "relative" && (r.Next < r.Offset + r.Width || r.Next > Length) ||
                     r.Kind == "absolute" && r.Width != 8 || r.Kind == "image" && r.Width != 4 || r.Kind == "relative" && r.Width == 8 ||
-                    r.Kind == ThreadLocalSlotKind && r.Width != 4))
+                    r.Kind == ThreadLocalSlotKind && r.Width != 4 || r.Kind == EnumArgumentKind && r.Width != 1) ||
+                value.GetProperty("relocations").EnumerateArray().Any(r =>
+                    r.TryGetProperty("referenceValue", out _) != (r.GetProperty("kind").GetString() == EnumArgumentKind)))
                 throw new InvalidDataException("Adaptive signature bounds");
             var occupied = new bool[Length];
             foreach (var relocation in Relocations)
@@ -738,5 +773,6 @@ internal sealed class NativeAdaptiveResolver
         internal bool CanDiscover { get; }
         internal Relocation[] Relocations { get; }
     }
-    private sealed record Relocation(int Offset, int Width, int Next, string Kind, uint TargetRva, string Section, uint? InternalOffset);
+    private sealed record Relocation(int Offset, int Width, int Next, string Kind, uint TargetRva, string Section, uint? InternalOffset,
+        byte ReferenceValue);
 }
