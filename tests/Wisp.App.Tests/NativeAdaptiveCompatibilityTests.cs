@@ -60,6 +60,45 @@ public sealed class NativeAdaptiveCompatibilityTests
         Assert.Throws<InvalidDataException>(() => fixture.Resolve());
     }
 
+    [Theory]
+    [InlineData(0x0d, 0x18, 0x0c)] // One member with two numbers.
+    [InlineData(0x18, 0x17, 0x18)] // Order not preserved.
+    [InlineData(0x2c, 0x37, 0x2c)] // Moved further than one update renumbers.
+    public void AnEnumArgumentThatDoesNotFitLeavesTheRoleToItsAlternativeBinding(byte first, byte second, byte third)
+    {
+        var fixture = new Fixture(enumArguments: true);
+        fixture.Bytes[0x1120 + 1] = first;
+        fixture.Bytes[0x1120 + 3] = second;
+        fixture.Bytes[0x1120 + 5] = third;
+        // A second reader of the same threshold without enum arguments: nop; lea rcx, [rip+rel32]; ret.
+        var alternative = Convert.FromHexString("90488D0D00000000C3");
+        alternative.CopyTo(fixture.Bytes, 0x1200);
+        fixture.Write32(0x1200 + 4, 0x3580 - (0x1200 + 8));
+        var profile = JsonNode.Parse(fixture.Profile.RootElement.GetRawText())!.AsObject();
+        profile["signatures"]!.AsArray().Add(JsonNode.Parse(JsonSerializer.Serialize(new
+        {
+            id = "alternative",
+            referenceRva = 0x1180,
+            length = alternative.Length,
+            normalizedSha256 = Convert.ToHexString(SHA256.HashData(alternative)),
+            anchorOffset = 0,
+            anchorHex = "90488D0D",
+            section = "code",
+            relocations = new[] { new { offset = 4, width = 4, next = 8, kind = "relative", targetRva = 0x3500, expectedTargetSection = "readonly" } }
+        })));
+        profile["bindings"] = JsonNode.Parse(JsonSerializer.Serialize(new object[]
+        {
+            new { path = "/thresholdRva", kind = "reference", signature = "reader", operandOffset = 15 },
+            new { path = "/thresholdRva", kind = "reference", signature = "alternative", operandOffset = 4 }
+        }));
+        profile["checks"] = new JsonArray();
+        using var document = JsonDocument.Parse(profile.ToJsonString());
+
+        var resolved = new NativeAdaptiveResolver(fixture.Image(), document.RootElement).Resolve();
+
+        Assert.Equal(0x3580U, resolved["/thresholdRva"]);
+    }
+
     private static int _nextProcess = 600_000;
 
     [Theory]

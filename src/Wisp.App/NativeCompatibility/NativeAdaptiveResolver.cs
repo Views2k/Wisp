@@ -308,20 +308,27 @@ internal sealed class NativeAdaptiveResolver
         return true;
     }
 
-    // A value outside the limit, or one that differs from the value already found for the same
-    // member, makes this a changed reader like any other changed byte. A required guard is then
-    // rejected, and an optional anchor or an alternative binding is passed over.
+    // A value outside the limit, or one that does not fit the renumbering already found (another
+    // number for the same member, or members out of order), makes this a changed reader like any
+    // other changed byte. A required guard is then rejected, and an optional anchor or an
+    // alternative binding is passed over, so a core role that has another binding keeps it.
     private bool EnumArgumentsAgree(Signature signature, ReadOnlySpan<byte> bytes)
     {
         Dictionary<byte, byte>? found = null;
         foreach (var relocation in signature.Relocations)
         {
             if (relocation.Kind != EnumArgumentKind) continue;
+            var reference = relocation.ReferenceValue;
             var current = bytes[relocation.Offset];
-            if (Math.Abs(current - relocation.ReferenceValue) > EnumArgumentShiftLimit ||
-                _enumArguments.TryGetValue(relocation.ReferenceValue, out var bound) && bound != current) return false;
-            found ??= [];
-            if (!found.TryAdd(relocation.ReferenceValue, current) && found[relocation.ReferenceValue] != current) return false;
+            if (Math.Abs(current - reference) > EnumArgumentShiftLimit || !Fits(_enumArguments) || found is not null && !Fits(found)) return false;
+            (found ??= [])[reference] = current;
+
+            bool Fits(Dictionary<byte, byte> known)
+            {
+                foreach (var (knownReference, knownCurrent) in known)
+                    if (knownReference.CompareTo(reference) != knownCurrent.CompareTo(current)) return false;
+                return true;
+            }
         }
         return true;
     }
