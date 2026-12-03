@@ -117,17 +117,24 @@ internal static class OverlayGForcePlacementTests
                 VisualTreeHelper.GetDpi(window).DpiScaleY);
             AssertLogicalPoint(window, expected, logicalBounds.TopLeft);
 
-            // Restoring a legacy top-edge position clamps the full fixed surface once;
-            // subsequent toggles must not move it or hide any part of the enabled meter.
+            // Saved coordinates exclude the reserved strip above the dial when the meter is hidden.
             window.RestorePlacementPosition(area.Left, area.Top);
             Flush(window);
-            AssertLogicalPoint(window, area.TopLeft, new Point(window.Left, window.Top));
-            AssertTogglesStayPut();
+            AssertLogicalPoint(window, area.TopLeft, window.GetPlacementBounds().TopLeft);
+            var atEdge = WindowPixelBounds(window);
+            controller.SaveOverlayPlacement();
+            window.RestorePosition(area.Left + 160, area.Top + 160);
+            controller.RestoreOverlayPlacement();
+            Flush(window);
+            Assert.Equal(atEdge, WindowPixelBounds(window));
+            AssertMeterFitsWhenEnabled();
+
+            // The ICE analogue dial is narrower than the transparent space reserved for G-force.
             window.RestorePosition(area.Right, area.Bottom);
             Flush(window);
-            Assert.InRange(window.Left + window.Width, area.Left, area.Right + 1);
-            Assert.InRange(window.Top + window.Height, area.Top, area.Bottom + 1);
-            AssertTogglesStayPut();
+            var dialWidth = mode == NativeGaugeMode.Digital ? 327.5 : electric ? 345 : 293;
+            AssertLogicalPoint(window, area.BottomRight, new Point(window.Left + dialWidth * scale, window.Top + window.Height));
+            AssertMeterFitsWhenEnabled();
 
             foreach (var enabled in new[] { false, true })
             {
@@ -176,8 +183,16 @@ internal static class OverlayGForcePlacementTests
             Assert.NotEqual(0, style & OverlayActivationPolicy.TransparentExtendedStyle);
             Assert.NotEqual(0, style & OverlayActivationPolicy.NoActivateExtendedStyle);
 
-            void AssertTogglesStayPut()
+            void AssertMeterFitsWhenEnabled()
             {
+                SetEnabled(true);
+                Flush(window);
+                var meter = Assert.IsAssignableFrom<FrameworkElement>(window.FindName("AttachedNativeGForce"));
+                var visible = meter.TransformToAncestor(window).TransformBounds(new Rect(meter.RenderSize));
+                visible.Offset(window.Left, window.Top);
+                var tolerance = area;
+                tolerance.Inflate(1 / VisualTreeHelper.GetDpi(window).DpiScaleX, 1 / VisualTreeHelper.GetDpi(window).DpiScaleY);
+                Assert.True(tolerance.Contains(visible), $"The attached meter {visible} must fit on {area}.");
                 // WPF may briefly report the requested fractional DIP size before
                 // reflecting HWND rounding. Actual pixels must never move or resize.
                 var bounds = WindowPixelBounds(window);
@@ -188,7 +203,6 @@ internal static class OverlayGForcePlacementTests
                         Assert.Equal(bounds, WindowPixelBounds(window));
                         Flush(window);
                         Assert.Equal(bounds, WindowPixelBounds(window));
-                        var meter = Assert.IsAssignableFrom<FrameworkElement>(window.FindName("AttachedNativeGForce"));
                         Assert.Equal(enabled ? Visibility.Visible : Visibility.Collapsed, meter.Visibility);
                     }
             }
