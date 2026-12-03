@@ -46,6 +46,7 @@ public partial class OverlayWindow : Window
     private const double NativeElectricAnalogHeight = 345;
     private const double AttachedGForceTopPadding = 72;
     private double _nativeTopPadding = AttachedGForceTopPadding;
+    private Rect _visiblePlacementBounds;
     private double _gForceScale = 1;
 
     private readonly AppController _controller;
@@ -403,18 +404,24 @@ public partial class OverlayWindow : Window
             HudLayoutMode.SeparateBoxes => (BoxedWidth, BoxedHeight),
             HudLayoutMode.Native when _isElectricPowertrain && nativeGaugeMode == NativeGaugeMode.Analogue =>
                 (NativeElectricAnalogWidth, NativeElectricAnalogHeight),
-            HudLayoutMode.Native when _isElectricPowertrain =>
-                (NativeElectricDigitalWidth,
-                    digitalTireTemperatureVisible ? NativeDigitalTireHeight : NativeElectricDigitalHeight),
+            HudLayoutMode.Native when _isElectricPowertrain => (NativeElectricDigitalWidth, NativeElectricDigitalHeight),
             HudLayoutMode.Native when nativeGaugeMode == NativeGaugeMode.Analogue =>
-                (analogBoostVisible || analogTireTemperatureVisible ? NativeAnalogBoostWidth : NativeAnalogWidth,
-                    NativeAnalogHeight),
-            HudLayoutMode.Native => (NativeDigitalWidth,
-                digitalTireTemperatureVisible
-                    ? digitalBoostVisible ? NativeDigitalBoostTireHeight : NativeDigitalTireHeight
-                    : digitalBoostVisible ? NativeDigitalBoostHeight : NativeDigitalHeight),
+                (NativeAnalogWidth, NativeAnalogHeight),
+            HudLayoutMode.Native => (NativeDigitalWidth, NativeDigitalHeight),
             _ => (MinimalWidth, MinimalHeight)
         };
+        var visibleBounds = new Rect(0, nativeTop, baseWidth, baseHeight);
+        if (attachedGForceVisible) visibleBounds.Union(gForceBounds);
+        if (!_isElectricPowertrain && (analogBoostVisible || analogTireTemperatureVisible))
+            baseWidth = NativeAnalogBoostWidth;
+        if (digitalBoostVisible)
+        {
+            visibleBounds.Union(new Rect(AttachedDigitalBoost.Margin.Left, AttachedDigitalBoost.Margin.Top,
+                AttachedDigitalBoost.Width, AttachedDigitalBoost.Height));
+            baseHeight = NativeDigitalBoostHeight;
+        }
+        if (digitalTireTemperatureVisible)
+            baseHeight = digitalBoostVisible ? NativeDigitalBoostTireHeight : NativeDigitalTireHeight;
         baseHeight += nativeTop;
         if (layoutMode == HudLayoutMode.Native)
             baseWidth = Math.Max(baseWidth, gForceBounds.Right);
@@ -448,6 +455,10 @@ public partial class OverlayWindow : Window
             ApplyAnalogGaugeBounds(AttachedAnalogTireTemperature, gauges.TireBounds);
             ApplyPowerTorqueBounds(AttachedPowerGauge, gauges.PowerBounds);
             ApplyPowerTorqueBounds(AttachedTorqueGauge, gauges.TorqueBounds);
+            visibleBounds.Union(gauges.BoostBounds);
+            visibleBounds.Union(gauges.TireBounds);
+            visibleBounds.Union(gauges.PowerBounds);
+            visibleBounds.Union(gauges.TorqueBounds);
             size = gauges.Size;
         }
         else
@@ -455,10 +466,12 @@ public partial class OverlayWindow : Window
             if (digitalTireTemperatureVisible)
             {
                 AttachedDigitalTireTemperature.LayoutTransform = new ScaleTransform(_tireScale, _tireScale);
-                baseWidth = Math.Max(baseWidth,
-                    AttachedDigitalTireTemperature.Margin.Left + AttachedDigitalTireTemperature.Width * _tireScale + 4);
-                baseHeight = Math.Max(baseHeight,
-                    AttachedDigitalTireTemperature.Margin.Top + AttachedDigitalTireTemperature.Height * _tireScale + 4);
+                var tireBounds = new Rect(AttachedDigitalTireTemperature.Margin.Left,
+                    AttachedDigitalTireTemperature.Margin.Top, AttachedDigitalTireTemperature.Width * _tireScale,
+                    AttachedDigitalTireTemperature.Height * _tireScale);
+                visibleBounds.Union(tireBounds);
+                baseWidth = Math.Max(baseWidth, tireBounds.Right + 4);
+                baseHeight = Math.Max(baseHeight, tireBounds.Bottom + 4);
             }
             var gauges = PowerTorqueGaugeLayout.Calculate(
                 new Size(baseWidth, baseHeight), nativeTop + 4,
@@ -471,6 +484,8 @@ public partial class OverlayWindow : Window
         RootPanel.Height = size.Height;
         Width = size.Width * widthScale;
         Height = size.Height * heightScale;
+        visibleBounds.Scale(widthScale, heightScale);
+        _visiblePlacementBounds = visibleBounds;
         EditChrome.Visibility = _editMode && layoutMode != HudLayoutMode.Minimal
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -575,8 +590,11 @@ public partial class OverlayWindow : Window
         _ = new WindowInteropHelper(this).EnsureHandle();
         Left = left;
         Top = top;
+        // Transparent space reserved for a hidden gauge may extend past the monitor.
+        var monitor = CurrentMonitorBounds();
+        monitor.Offset(-_visiblePlacementBounds.X, -_visiblePlacementBounds.Y);
         var position = OverlayPlacementGeometry.ClampOnScreen(
-            CurrentMonitorBounds(), new Size(Width, Height), new Point(left, top));
+            monitor, _visiblePlacementBounds.Size, new Point(left, top));
         Left = position.X;
         Top = position.Y;
     }
