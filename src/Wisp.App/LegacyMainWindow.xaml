@@ -1,4 +1,4 @@
-<local:ControlPanelWindow x:Class="Wisp.App.LegacyMainWindow"
+﻿<local:ControlPanelWindow x:Class="Wisp.App.LegacyMainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:focus="clr-namespace:Wisp.App"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -94,7 +94,7 @@
                     </Canvas>
                 </Button>
 
-                <StackPanel x:Name="HeaderBrand" Grid.Column="1" Orientation="Horizontal"
+                <StackPanel x:Name="HeaderBrand" Grid.Column="1" Orientation="Horizontal" Background="Transparent" Cursor="Hand" ToolTip="Language" MouseLeftButtonUp="HeaderBrand_Click"
                             HorizontalAlignment="Center" VerticalAlignment="Center">
                     <Image x:Name="HeaderLogo" Width="20" Height="20"
                            Source="pack://application:,,,/Wisp;component/Assets/Wisp-logo.png"

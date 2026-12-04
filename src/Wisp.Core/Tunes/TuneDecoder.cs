@@ -47,10 +47,14 @@ public static class TuneDecoder
                 : normalized == -1 ? TuneFieldStatus.UnresolvedDefault
                 : TuneFieldStatus.Available;
             var conversion = input.Conversions[definition.Quantity];
+            var unit = UnitDefinition(definition.Quantity).Unit;
             if (status == TuneFieldStatus.Available)
             {
-                if (conversion.HasCallback) status = TuneFieldStatus.UnsupportedConversion;
-                else if (conversion.UnitId != UnitDefinition(definition.Quantity).Id) status = TuneFieldStatus.UnsupportedUnit;
+                // A conversion the game has not filled in, or one that runs through a game callback,
+                // leaves this quantity unreadable while the remaining quantities still read.
+                if (conversion.HasCallback || !IsUsableFactor(conversion.Factor)) status = TuneFieldStatus.UnsupportedConversion;
+                else if (ResolveUnit(definition.Quantity, conversion.UnitId, conversion.Factor) is { } resolved) unit = resolved;
+                else status = TuneFieldStatus.UnsupportedUnit;
             }
 
             if (status != TuneFieldStatus.Available)
@@ -71,7 +75,7 @@ public static class TuneDecoder
                 return false;
             }
             rows.Add(new(definition.Id, definition.Category, definition.Quantity, status, bits, adjustable,
-                range.Minimum, range.Maximum, value, conversion.UnitId, UnitDefinition(definition.Quantity).Unit,
+                range.Minimum, range.Maximum, value, conversion.UnitId, unit,
                 conversion.Factor, display, definition.Decimals, FormatNumber(display, definition.Decimals)));
         }
         snapshot = new(Guid.NewGuid(), input.CapturedAtUtc.ToUniversalTime(),
@@ -131,6 +135,122 @@ public static class TuneDecoder
         _ => throw new ArgumentOutOfRangeException(nameof(quantity))
     };
 
+    // The game reports pressure in psi or bar, spring rate in lb/in, N/mm or kgf/mm,
+    // ride height in inches, centimetres or millimetres and downforce in pounds or kgf.
+    // Every one of those is a plain scale of the value the game already normalised, and the
+    // game supplies the factor that turns that value into the unit it reports. So any unit
+    // ID the game picks for these four quantities stays readable: a known ID gives the unit
+    // label, an ID this build does not map yet gives TuneUnit.GameDefined, which keeps the
+    // number and drops only the label. Angle, percentage and plain numbers keep their exact
+    // IDs because their identity is not a conversion, so an unknown one is still refused.
+    internal static bool TryUnitDefinition(TuneQuantity quantity, int unitId, out TuneUnit unit)
+    {
+        switch (quantity)
+        {
+            case TuneQuantity.Number:
+                unit = TuneUnit.None;
+                return unitId == 0;
+            case TuneQuantity.Percentage:
+                unit = TuneUnit.Percent;
+                return unitId == 1;
+            case TuneQuantity.Angle:
+                unit = TuneUnit.Degrees;
+                return unitId == 47;
+            case TuneQuantity.Pressure:
+                unit = unitId switch
+                {
+                    40 => TuneUnit.Bar,
+                    41 => TuneUnit.Psi,
+                    42 => TuneUnit.KiloPascal,
+                    _ => TuneUnit.GameDefined
+                };
+                return IsScaleUnit(unitId);
+            case TuneQuantity.SpringRate:
+                unit = unitId switch
+                {
+                    54 => TuneUnit.PoundsPerInch,
+                    55 => TuneUnit.NewtonsPerMillimeter,
+                    56 => TuneUnit.KilogramsPerMillimeter,
+                    _ => TuneUnit.GameDefined
+                };
+                return IsScaleUnit(unitId);
+            case TuneQuantity.RideHeight:
+                unit = unitId switch
+                {
+                    14 => TuneUnit.Inches,
+                    15 => TuneUnit.Centimeters,
+                    16 => TuneUnit.Millimeters,
+                    _ => TuneUnit.GameDefined
+                };
+                return IsScaleUnit(unitId);
+            case TuneQuantity.Downforce:
+                unit = unitId switch
+                {
+                    60 => TuneUnit.Pounds,
+                    61 => TuneUnit.KilogramsForce,
+                    _ => TuneUnit.GameDefined
+                };
+                return IsScaleUnit(unitId);
+            default:
+                unit = TuneUnit.None;
+                return false;
+        }
+    }
+
+    // The reader already bounds a conversion ID to the game's 128-entry unit table, so any
+    // ID reaching the decoder is a real entry of that table.
+    internal static bool IsScaleUnit(int unitId) => unitId is >= 0 and < 128;
+
+    internal static bool IsUsableFactor(double factor) => double.IsFinite(factor) && factor > 0;
+
+    // The factors the game reported for the imperial units in the shipped FH6 capture (miata.json):
+    // psi 1, inches 39.37007141113281 (metres to inches), pounds 2.2046000957489014 (kilograms to pounds).
+    // A factor is the game's own canonical-to-unit scale, so an unmapped ID carrying one of these
+    // factors is that unit under another ID. Spring rate has no captured imperial anchor, so it stays
+    // label-less unless its ID is mapped.
+    private const double PsiFactor = 1.0;
+    private const double InchesFactor = 39.37007141113281;
+    private const double PoundsFactor = 2.2046000957489014;
+    private const double RelativeTolerance = 1e-3;
+
+    // Known ID wins; otherwise the game's factor identifies the unit when it matches a known scale;
+    // otherwise the value stays readable without a label. Identity quantities (angle, percentage and
+    // plain numbers) still require their exact ID.
+    internal static TuneUnit? ResolveUnit(TuneQuantity quantity, int unitId, double factor)
+    {
+        if (!TryUnitDefinition(quantity, unitId, out var unit)) return null;
+        if (unit != TuneUnit.GameDefined) return unit;
+        return TryUnitByFactor(quantity, factor, out var identified) ? identified : TuneUnit.GameDefined;
+    }
+
+    internal static bool TryUnitByFactor(TuneQuantity quantity, double factor, out TuneUnit unit)
+    {
+        unit = TuneUnit.None;
+        if (!IsUsableFactor(factor)) return false;
+        switch (quantity)
+        {
+            case TuneQuantity.Pressure:
+                if (MatchesFactor(factor, PsiFactor)) { unit = TuneUnit.Psi; return true; }
+                if (MatchesFactor(factor, PsiFactor * 0.0689475729)) { unit = TuneUnit.Bar; return true; }
+                if (MatchesFactor(factor, PsiFactor * 6.89475729)) { unit = TuneUnit.KiloPascal; return true; }
+                return false;
+            case TuneQuantity.RideHeight:
+                if (MatchesFactor(factor, InchesFactor)) { unit = TuneUnit.Inches; return true; }
+                if (MatchesFactor(factor, InchesFactor * 2.54)) { unit = TuneUnit.Centimeters; return true; }
+                if (MatchesFactor(factor, InchesFactor * 25.4)) { unit = TuneUnit.Millimeters; return true; }
+                return false;
+            case TuneQuantity.Downforce:
+                if (MatchesFactor(factor, PoundsFactor)) { unit = TuneUnit.Pounds; return true; }
+                if (MatchesFactor(factor, PoundsFactor * 0.45359237)) { unit = TuneUnit.KilogramsForce; return true; }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    private static bool MatchesFactor(double factor, double expected) =>
+        Math.Abs(factor - expected) <= Math.Abs(expected) * RelativeTolerance;
+
     internal static bool IsApplicable(TuneFieldId id, TuneDrivetrain drivetrain, int gears)
     {
         if (id is >= TuneFieldId.Gear1 and <= TuneFieldId.Gear10) return id - TuneFieldId.Gear1 < gears;
@@ -180,10 +300,12 @@ public static class TuneDecoder
         if (!float.IsFinite(input.SpringScale) || input.SpringScale <= 0 || input.SpringScale >= 1e7)
             return TuneDecodeFailure.InvalidRange;
         if (!ValidParts(input.Parts, input.PartLevelsResolved)) return TuneDecodeFailure.InvalidParts;
+        // A quantity the game has not filled in is a per-field status, not a structural failure:
+        // one unusable conversion must not hide every other value the capture did read.
         foreach (var quantity in Enum.GetValues<TuneQuantity>())
         {
             if (!input.Conversions.TryGetValue(quantity, out var conversion) || conversion is null
-                || conversion.UnitId is < 0 or >= 128 || !double.IsFinite(conversion.Factor) || conversion.Factor <= 0)
+                || conversion.UnitId is < 0 or >= 128)
                 return TuneDecodeFailure.InvalidConversion;
         }
         var words = hasActiveSource ? input.ActiveNormalizedWords : input.NormalizedCopies[0];

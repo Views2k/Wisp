@@ -166,8 +166,8 @@ public sealed class NativeTuneReadBoundaryTests
     [Theory]
     [InlineData(false, -1)]
     [InlineData(true, -1)]
-    [InlineData(false, 8)]
-    [InlineData(true, 8)]
+    [InlineData(false, 64)]
+    [InlineData(true, 64)]
     public void LocaleWithoutAnActiveUnitProfileIsNotReadyRatherThanAReadFailure(bool store, int profileIndex)
     {
         // Tools showed stable unit-profile failures on Steam PCs between successful reads minutes apart.
@@ -200,15 +200,35 @@ public sealed class NativeTuneReadBoundaryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ActiveUnitProfileWithAnInvalidPreferenceStillRejectsTheRead(bool store)
+    public void ActiveUnitProfileWithAnInvalidPreferenceFallsBackToTheImperialRow(bool store)
     {
+        // "Default" units follow the active locale profile. A preference outside the table rows must
+        // not make the car unreadable; the imperial row is used instead.
         var memory = new Memory(store);
         var metadata = memory.CompleteCar(MiataInput());
         memory.I32(Memory.Locale + 0x34, -1);
         memory.I32(Memory.Locale + 0x28, 3);
         memory.I32(Memory.Locale + 3 * 0x94 + 0x9C, 7);
-        var error = Assert.Throws<InvalidDataException>(() => NativeTuneCapture.Read(memory, metadata, Token, memory.Layout));
-        Assert.Equal(unchecked((int)TuneReadCheck.UnitPreference), error.HResult);
+        var actual = NativeTuneCapture.Read(memory, metadata, Token, memory.Layout);
+        Assert.Equal(0, actual.UnitPreference);
+        Assert.True(TuneDecoder.TryDecode(actual, out var snapshot, out var failure), failure.ToString());
+        Assert.NotNull(snapshot);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LocaleProfileIndexBeyondEightIsAcceptedWhenItsPreferenceIsValid(bool store)
+    {
+        // The 3.483.970.0 store build reports profile index 10 with the units set to "Default".
+        var memory = new Memory(store);
+        var input = MiataInput();
+        var metadata = memory.CompleteCar(input);
+        memory.I32(Memory.Locale + 0x34, -1);
+        memory.I32(Memory.Locale + 0x28, 10);
+        memory.I32(Memory.Locale + 10 * 0x94 + 0x9C, input.UnitPreference);
+        var actual = NativeTuneCapture.Read(memory, metadata, Token, memory.Layout);
+        Assert.Equal(input.UnitPreference, actual.UnitPreference);
     }
 
     [Theory]
@@ -242,10 +262,23 @@ public sealed class NativeTuneReadBoundaryTests
         Assert.Equal(callback, actual[TuneQuantity.SpringRate].HasCallback);
         Assert.True(TuneDecoder.TryDecode(NativeTuneCaptureTests.Input() with { Conversions = actual }, out var snapshot, out _));
         Assert.NotNull(snapshot);
-        Assert.Equal(callback ? TuneFieldStatus.UnsupportedConversion : TuneFieldStatus.UnsupportedUnit,
-            snapshot.Fields.Single(field => field.Id == TuneFieldId.FrontSprings).Status);
+        var springs = snapshot.Fields.Single(field => field.Id == TuneFieldId.FrontSprings);
+        if (callback)
+        {
+            // A conversion that runs through a game callback cannot be reproduced here.
+            Assert.Equal(TuneFieldStatus.UnsupportedConversion, springs.Status);
+            Assert.False(snapshot.IsComplete);
+        }
+        else
+        {
+            // Metric spring rate is a supported unit now; only its label differs from the imperial default.
+            Assert.Equal(TuneFieldStatus.Available, springs.Status);
+            Assert.Equal(56, springs.UnitId);
+            Assert.Equal(TuneUnit.KilogramsPerMillimeter, springs.Unit);
+            Assert.True(snapshot.IsComplete);
+        }
+
         Assert.Equal(TuneFieldStatus.Available, snapshot.Fields.Single(field => field.Id == TuneFieldId.FrontTirePressure).Status);
-        Assert.False(snapshot.IsComplete);
     }
 
     [Theory]

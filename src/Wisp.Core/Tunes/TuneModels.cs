@@ -6,7 +6,16 @@ namespace Wisp.Core.Tunes;
 public enum TuneCategory { Tires, Gearing, Alignment, AntirollBars, Springs, Damping, Aero, Brake, Differential, Performance }
 public enum TuneDrivetrain { FrontWheelDrive, RearWheelDrive, AllWheelDrive }
 public enum TuneQuantity { Number, Percentage, Pressure, Angle, SpringRate, RideHeight, Downforce }
-public enum TuneUnit { None, Percent, Psi, Degrees, PoundsPerInch, Inches, Pounds }
+// The original imperial values keep their positions. Metric units are appended so
+// existing saved tunes and comparisons keep deserializing unchanged. GameDefined marks a
+// scale unit the game named with an ID this build does not map yet: the value still reads
+// through the game's own conversion factor, only the unit label is unknown.
+public enum TuneUnit
+{
+    None, Percent, Psi, Degrees, PoundsPerInch, Inches, Pounds,
+    Bar, KiloPascal, KilogramsPerMillimeter, NewtonsPerMillimeter, Centimeters, Millimeters, KilogramsForce,
+    GameDefined
+}
 public enum TuneFieldStatus
 {
     Available, NotApplicable, NotAdjustable, UnresolvedPartLevel, UnresolvedDefault,

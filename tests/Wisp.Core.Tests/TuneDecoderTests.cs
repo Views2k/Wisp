@@ -150,8 +150,54 @@ public sealed class TuneDecoderTests
         Reject(source with { SpringScale = float.PositiveInfinity }, TuneDecodeFailure.InvalidRange);
         Reject(source with { Parts = source.Parts.RemoveAt(0) }, TuneDecodeFailure.InvalidParts);
         Reject(source with { Parts = source.Parts.SetItem(0, source.Parts[1]) }, TuneDecodeFailure.InvalidParts);
-        Reject(source with { Conversions = source.Conversions.SetItem(TuneQuantity.Pressure, new(41, double.NaN, false)) }, TuneDecodeFailure.InvalidConversion);
+        Reject(source with { Conversions = source.Conversions.SetItem(TuneQuantity.Pressure, new(200, 1, false)) }, TuneDecodeFailure.InvalidConversion);
         Reject(source with { Format = source.Format with { PositiveHalf = .4 } }, TuneDecodeFailure.InvalidFormatter);
+    }
+
+    [Fact]
+    public void UnusableConversionOnlyDisablesItsOwnQuantity()
+    {
+        var source = Fixture("miata");
+        var partial = Decode(source with { Conversions = source.Conversions.SetItem(TuneQuantity.Pressure, new(41, double.NaN, false)) });
+        AssertUnavailable(partial, TuneFieldId.FrontTirePressure, TuneFieldStatus.UnsupportedConversion);
+        Assert.Equal(TuneFieldStatus.Available, Field(partial, TuneFieldId.FrontSprings).Status);
+        Assert.False(partial.IsComplete);
+        Assert.True(TuneSnapshotValidator.TryValidate(partial, out var reason), reason);
+    }
+
+    [Fact]
+    public void UnmappedUnitIsIdentifiedByTheGameFactor()
+    {
+        var source = Fixture("miata");
+        var captured = Decode(source with
+        {
+            Conversions = source.Conversions
+                .SetItem(TuneQuantity.Pressure, new(43, .0689475729, false))
+                .SetItem(TuneQuantity.RideHeight, new(17, 39.37007141113281 * 2.54, false))
+                .SetItem(TuneQuantity.SpringRate, new(57, .2, false))
+                .SetItem(TuneQuantity.Downforce, new(62, .7, false))
+        });
+        var pressure = Field(captured, TuneFieldId.FrontTirePressure);
+        Assert.Equal(TuneFieldStatus.Available, pressure.Status);
+        Assert.Equal(TuneUnit.Bar, pressure.Unit);
+        Assert.Equal(43, pressure.UnitId);
+        Assert.Equal(.0689475729, pressure.ConversionFactor);
+        Assert.Equal(TuneUnit.Centimeters, Field(captured, TuneFieldId.FrontRideHeight).Unit);
+        // Spring rate has no captured imperial anchor and downforce's factor matches nothing known,
+        // so both stay readable without a label instead of being mislabelled.
+        Assert.Equal(TuneUnit.GameDefined, Field(captured, TuneFieldId.FrontSprings).Unit);
+        Assert.Equal(TuneUnit.GameDefined, Field(captured, TuneFieldId.FrontDownforce).Unit);
+        Assert.True(captured.IsComplete);
+        Assert.True(TuneSnapshotValidator.TryValidate(captured, out var reason), reason);
+    }
+
+    [Fact]
+    public void IdentityUnitsStayRefusedWhenTheyAreNotMapped()
+    {
+        var source = Fixture("miata");
+        var angles = Decode(source with { Conversions = source.Conversions.SetItem(TuneQuantity.Angle, new(48, 1, false)) });
+        AssertUnavailable(angles, TuneFieldId.FrontCamber, TuneFieldStatus.UnsupportedUnit);
+        Assert.True(TuneSnapshotValidator.TryValidate(angles, out var reason), reason);
     }
 
     [Theory]
@@ -190,7 +236,11 @@ public sealed class TuneDecoderTests
         AssertUnavailable(unknownParts, TuneFieldId.FrontSprings, TuneFieldStatus.UnresolvedPartLevel);
         Assert.Equal(TuneFieldStatus.Available, Field(unknownParts, TuneFieldId.FrontTirePressure).Status);
         var metric = Decode(source with { Conversions = source.Conversions.SetItem(TuneQuantity.SpringRate, new(56, .10197161961595322, false)) });
-        AssertUnavailable(metric, TuneFieldId.FrontSprings, TuneFieldStatus.UnsupportedUnit);
+        var metricSprings = Field(metric, TuneFieldId.FrontSprings);
+        Assert.Equal(TuneFieldStatus.Available, metricSprings.Status);
+        Assert.Equal(56, metricSprings.UnitId);
+        Assert.Equal(TuneUnit.KilogramsPerMillimeter, metricSprings.Unit);
+        Assert.Equal(.10197161961595322, metricSprings.ConversionFactor);
         var callback = Decode(source with { Conversions = source.Conversions.SetItem(TuneQuantity.SpringRate, new(54, 1, true)) });
         AssertUnavailable(callback, TuneFieldId.FrontSprings, TuneFieldStatus.UnsupportedConversion);
     }

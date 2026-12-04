@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Security;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -48,6 +48,8 @@ public sealed class AppSettings
     public int SettingsRevision { get; set; }
     public int UdpPort { get; set; } = 5500;
     public SpeedUnit SpeedUnit { get; set; } = SpeedUnit.MilesPerHour;
+    // UI language: English is the source language; Simplified Chinese is applied at runtime.
+    public string Language { get; set; } = "en";
     public TorqueUnit TorqueUnit { get; set; } = global::Wisp.App.TorqueUnit.NewtonMeters;
     public SpeedSourceMode SpeedSource { get; set; } = SpeedSourceMode.WheelIndicated;
     public WheelAggregationMode AggregationMode { get; set; } = WheelAggregationMode.RawDrivenWheels;

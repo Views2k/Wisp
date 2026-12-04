@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
@@ -119,6 +119,8 @@ public partial class App : Application
 
         var settingsService = new SettingsService();
         var settings = settingsService.Load();
+        AppLocalization.SetLanguage(settings.Language);
+        AppLocalization.Install();
         _controller = new AppController(settings, settingsService);
         if (SoftwareRenderingActive) _controller.LocalNotices.Raise(LocalDashboardNotices.SoftwareRendering);
         _uiStallWatchdog = DebugLogging.UiStallWatchdog.Start(Dispatcher);

@@ -42,12 +42,14 @@ public static class TuneSnapshotValidator
 
             if (field.Status == TuneFieldStatus.Available)
             {
-                var unit = TuneDecoder.UnitDefinition(field.Quantity);
+                if (field.UnitId is not { } unitId || field.ConversionFactor is not { } factor
+                    || TuneDecoder.ResolveUnit(field.Quantity, unitId, factor) is not { } unit)
+                    return false;
                 if (field.Adjustable != true || normalized == -1 || field.Minimum is not { } minimum
                     || field.Maximum is not { } maximum || field.RangeValue is not { } rangeValue
                     || !float.IsFinite(minimum) || !float.IsFinite(maximum) || minimum > maximum
-                    || !float.IsFinite(rangeValue) || field.UnitId != unit.Id || field.Unit != unit.Unit
-                    || field.ConversionFactor is not { } factor || !double.IsFinite(factor) || factor <= 0
+                    || !float.IsFinite(rangeValue) || field.Unit != unit
+                    || !double.IsFinite(factor) || factor <= 0
                     || field.DisplayValue is not { } display || !double.IsFinite(display) || Math.Abs(display) >= 1e8
                     || BitConverter.SingleToUInt32Bits(rangeValue) != BitConverter.SingleToUInt32Bits(
                         TuneDecoder.Interpolate(minimum, maximum, normalized))
@@ -61,7 +63,8 @@ public static class TuneSnapshotValidator
             if (field.Status is TuneFieldStatus.UnsupportedConversion or TuneFieldStatus.UnsupportedUnit)
             {
                 if (field.Adjustable != true || normalized == -1 || field.UnitId is not (>= 0 and < 128)) return false;
-                if (field.Status == TuneFieldStatus.UnsupportedUnit && field.UnitId == TuneDecoder.UnitDefinition(field.Quantity).Id)
+                if (field.Status == TuneFieldStatus.UnsupportedUnit && field.UnitId is { } unsupportedId &&
+                    TuneDecoder.TryUnitDefinition(field.Quantity, unsupportedId, out _))
                     return false;
             }
             else if (field.UnitId is not null) return false;

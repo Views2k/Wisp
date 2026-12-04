@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Wisp.Core;
 using Wisp.Core.Tunes;
 
@@ -64,6 +64,13 @@ internal static class TunePresentation
             return "Tune reading needs imperial game units; Forza is set to another unit system. Set Forza's units to imperial, then refresh.";
         if (snapshot.Fields.Any(field => field.Status == TuneFieldStatus.UnsupportedConversion))
             return "Some tune values use a conversion that is still being added. Saving is available once every value reads.";
+        var unmapped = snapshot.Fields
+            .Where(field => field is { Status: TuneFieldStatus.Available, Unit: TuneUnit.GameDefined, UnitId: not null })
+            .Select(field => field.UnitId!.Value).Distinct().Order().ToArray();
+        if (unmapped.Length != 0)
+            return snapshot.IsComplete
+                ? $"Tune read. Forza reports unit IDs this build does not name yet ({string.Join(", ", unmapped)}); the values use the game's own conversion and only the unit label is missing."
+                : "Some tune values could not be read. Refresh to try again; saving is available when all values are read.";
         return snapshot.IsComplete ? "Tune read. Save a copy to keep it in Wisp."
             : "Some tune values could not be read. Refresh to try again; saving is available when all values are read.";
     }

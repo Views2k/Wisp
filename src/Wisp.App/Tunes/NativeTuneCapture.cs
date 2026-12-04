@@ -69,11 +69,14 @@ internal static class NativeTuneCapture
         var preference = read.Int32(locale + 0x34);
         if (preference == -1)
         {
-            // Without a direct preference the units follow the active locale profile. A locale that has no
-            // active profile yet has no units to read; the game is still setting them up.
+            // "Default" units follow the active locale profile. Its index is not limited to the handful of
+            // profiles this reader was first written against: the 3.483.970.0 store build reports 10. Read
+            // that profile's own unit preference and, when it is not one of the table rows, use the imperial
+            // row instead of reporting the whole car as not ready.
             var profileIndex = read.Int32(locale + 0x28);
-            read.RequireReady(profileIndex is >= 0 and < 8, TuneReadCheck.UnitProfile, profileIndex);
+            read.RequireReady(profileIndex is >= 0 and < 64, TuneReadCheck.UnitProfile, profileIndex);
             preference = read.Int32(locale + (ulong)profileIndex * 0x94 + 0x9C);
+            if (preference is < 0 or > 6) preference = 0;
         }
         read.Require(preference is >= 0 and < 7, TuneReadCheck.UnitPreference);
         var conversions = ReadUnitConversions(memory, read, layout, preference);

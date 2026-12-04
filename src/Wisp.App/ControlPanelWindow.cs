@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -19,6 +19,8 @@ namespace Wisp.App;
 
 public abstract partial class ControlPanelWindow : Window
 {
+    private bool _syncingLanguage;
+
     private const int DwmWindowCornerPreference = 33;
     private const int DwmRoundCorners = 2;
     private const uint DefaultToNearestMonitor = 2;
@@ -145,6 +147,7 @@ public abstract partial class ControlPanelWindow : Window
         DashboardClipPanel.DataContext = controller.Clips;
         MphRadio.IsChecked = controller.Settings.SpeedUnit == SpeedUnit.MilesPerHour;
         KphRadio.IsChecked = controller.Settings.SpeedUnit == SpeedUnit.KilometersPerHour;
+        SyncLanguageChoice();
         NewtonMetersRadio.IsChecked = controller.Settings.TorqueUnit == TorqueUnit.NewtonMeters;
         PoundFeetRadio.IsChecked = controller.Settings.TorqueUnit == TorqueUnit.PoundFeet;
         WheelSpeedSourceRadio.IsChecked = controller.Settings.SpeedSource == SpeedSourceMode.WheelIndicated;
@@ -516,6 +519,7 @@ public abstract partial class ControlPanelWindow : Window
             var settings = _controller.Settings;
             MphRadio.IsChecked = settings.SpeedUnit == SpeedUnit.MilesPerHour;
             KphRadio.IsChecked = settings.SpeedUnit == SpeedUnit.KilometersPerHour;
+            SyncLanguageChoice();
             WheelSpeedSourceRadio.IsChecked = settings.SpeedSource == SpeedSourceMode.WheelIndicated;
             Fh6SpeedSourceRadio.IsChecked = settings.SpeedSource == SpeedSourceMode.Fh6VehicleSpeed;
             NewtonMetersRadio.IsChecked = settings.TorqueUnit == TorqueUnit.NewtonMeters;
@@ -1238,7 +1242,126 @@ public abstract partial class ControlPanelWindow : Window
         _controller.ViewModel.UnitSelectionIndex = KphRadio.IsChecked == true ? 1 : 0;
         _controller.ApplyViewOptions();
     }
+    // Clicking the Wisp mark opens the language picker. English is the source language and the
+    // default; Simplified Chinese is applied at runtime, so the choice works without reconnecting
+    // to Forza and without restarting Wisp.
+    protected void HeaderBrand_Click(object sender, RoutedEventArgs e)
+    {        if (sender is not FrameworkElement anchor)
+        {
+            return;
+        }
 
+        var popup = new Popup
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom,
+            StaysOpen = false,
+            AllowsTransparency = true
+        };
+        var choices = new StackPanel();
+        foreach (var (language, label) in new[] { (AppLocalization.English, "English"), (AppLocalization.Chinese, "简体中文") })
+        {
+            var current = string.Equals(AppLocalization.CurrentLanguage, language, StringComparison.OrdinalIgnoreCase);
+            var button = new Button
+            {
+                Content = current ? "✓  " + label : "    " + label,
+                Background = Brushes.Transparent,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xEA, 0xED)),
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(12, 8, 18, 8),
+                FontSize = 14,
+                HorizontalContentAlignment = HorizontalAlignment.Left
+            };
+            var code = language;
+            button.Click += (_, _) =>
+            {
+                popup.IsOpen = false;
+                ApplyLanguage(code);
+            };
+            choices.Children.Add(button);
+        }
+
+        popup.Child = new Border
+        {
+            Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x1F, 0x26)),
+            BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x40, 0x4A)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(4),
+            Child = choices
+        };
+        popup.IsOpen = true;
+        e.Handled = true;
+    }
+
+    private void ApplyLanguage(string language)
+    {
+        var normalized = AppLocalization.Normalize(language);
+        if (!string.Equals(normalized, AppLocalization.CurrentLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            AppLocalization.SetLanguage(normalized);
+            _controller.Settings.Language = AppLocalization.CurrentLanguage;
+            AppLocalization.ApplyToOpenWindows();
+            try
+            {
+                // Persist through the normal settings path. A view option that cannot be applied while
+                // Forza is running must not undo a language the player already chose.
+                _controller.ApplyViewOptions();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        SyncLanguageChoice();
+    }
+
+    private void SyncLanguageChoice()
+    {
+        if (FindName("ChineseRadio") is not ToggleButton chineseChoice ||
+            FindName("EnglishRadio") is not ToggleButton englishChoice)
+        {
+            return;
+        }
+
+        var chinese = AppLocalization.IsChinese;
+        _syncingLanguage = true;
+        try
+        {
+            chineseChoice.IsChecked = chinese;
+            englishChoice.IsChecked = !chinese;
+        }
+        finally
+        {
+            _syncingLanguage = false;
+        }
+    }
+
+    protected void Language_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _syncingLanguage)
+        {
+            return;
+        }
+
+        ApplyLanguage(FindName("ChineseRadio") is ToggleButton chineseChoice && chineseChoice.IsChecked == true
+            ? AppLocalization.Chinese
+            : AppLocalization.English);
+    }
+
+    // Ctrl+Shift+L switches language even when the title bar is covered by the game window.
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.L &&
+            (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            ApplyLanguage(AppLocalization.IsChinese ? AppLocalization.English : AppLocalization.Chinese);
+            e.Handled = true;
+            return;
+        }
+
+        base.OnPreviewKeyDown(e);
+    }
     protected void TorqueUnit_Checked(object sender, RoutedEventArgs e)
     {
         if (!_loaded)
@@ -1526,3 +1649,7 @@ public abstract partial class ControlPanelWindow : Window
         public uint Flags;
     }
 }
+
+
+
+
