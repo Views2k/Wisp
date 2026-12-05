@@ -2,6 +2,10 @@
 
 Notable changes to Wisp are recorded here.
 
+## Unreleased
+
+- The Wisp interface can be switched to Simplified Chinese in Appearance. English remains the default and the source language, and switching back restores the original text.
+
 ## 2.7.8 - 2026-12-01
 
 - Reading the current car’s tune works again on Forza Horizon 6 build 3.498.592.0 (Xbox app / Microsoft Store).

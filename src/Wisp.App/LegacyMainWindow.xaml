@@ -1222,6 +1222,18 @@
                                                     </UniformGrid>
                                                 </Border>
 
+                                                <TextBlock Text="Language" Foreground="{DynamicResource MutedBrush}" Margin="0,14,0,0" />
+                                                <Border Margin="0,7,0,0" Background="{DynamicResource InputBrush}" CornerRadius="9" Padding="3">
+                                                    <UniformGrid Columns="2">
+                                                        <RadioButton x:Name="EnglishRadio" GroupName="Language" Content="English"
+                                                                     Style="{StaticResource SegmentRadioStyle}" Checked="Language_Checked"
+                                                                     ToolTip="Show the interface in English" />
+                                                        <RadioButton x:Name="ChineseRadio" GroupName="Language" Content="简体中文"
+                                                                     Style="{StaticResource SegmentRadioStyle}" Checked="Language_Checked"
+                                                                     ToolTip="Show the interface in Simplified Chinese" />
+                                                    </UniformGrid>
+                                                </Border>
+
                                                 <Grid Margin="0,18,0,5">
                                                     <TextBlock Text="Speed panel size" Foreground="{DynamicResource MutedBrush}" />
                                                     <TextBlock Text="50–200%" HorizontalAlignment="Right" Foreground="{DynamicResource FaintBrush}" FontSize="11" />

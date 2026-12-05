@@ -12,7 +12,7 @@ public sealed class HudProfileCompletenessTests
 {
     private static readonly string[] SeparateSettings =
     [
-        "SettingsRevision", "UdpPort", "AggregationMode", "StartWithWindows", "StartWithForza", "StartMinimizedWithForza",
+        "SettingsRevision", "UdpPort", "Language", "AggregationMode", "StartWithWindows", "StartWithForza", "StartMinimizedWithForza",
         "BackgroundParticlesEnabled", "IsWinterModeEnabled", "AnimatedBackground", "AutomaticApplicationUpdateChecks",
         "LastApplicationUpdateCheckUtc", "CpuRenderingEnabled", "HudGpuPriority", "DebugLoggingEnabled", "DebugLoggingExpiresAtUtc",
         "ApplicationStyle", "HudPresets", "SidebarCollapsed", "UseLegacyInterface", "CompletedFeatureTourId", "LastSupportReminderShownUtc",

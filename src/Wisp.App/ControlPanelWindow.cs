@@ -23,6 +23,7 @@ public abstract partial class ControlPanelWindow : Window
     private const int DwmRoundCorners = 2;
     private const uint DefaultToNearestMonitor = 2;
     private readonly AppController _controller;
+    private bool _syncingLanguage;
     private bool _controlsReady;
     private bool _loaded;
     private bool _sidebarOpen = true;
@@ -145,6 +146,7 @@ public abstract partial class ControlPanelWindow : Window
         DashboardClipPanel.DataContext = controller.Clips;
         MphRadio.IsChecked = controller.Settings.SpeedUnit == SpeedUnit.MilesPerHour;
         KphRadio.IsChecked = controller.Settings.SpeedUnit == SpeedUnit.KilometersPerHour;
+        SyncLanguageChoice();
         NewtonMetersRadio.IsChecked = controller.Settings.TorqueUnit == TorqueUnit.NewtonMeters;
         PoundFeetRadio.IsChecked = controller.Settings.TorqueUnit == TorqueUnit.PoundFeet;
         WheelSpeedSourceRadio.IsChecked = controller.Settings.SpeedSource == SpeedSourceMode.WheelIndicated;
@@ -516,6 +518,7 @@ public abstract partial class ControlPanelWindow : Window
             var settings = _controller.Settings;
             MphRadio.IsChecked = settings.SpeedUnit == SpeedUnit.MilesPerHour;
             KphRadio.IsChecked = settings.SpeedUnit == SpeedUnit.KilometersPerHour;
+            SyncLanguageChoice();
             WheelSpeedSourceRadio.IsChecked = settings.SpeedSource == SpeedSourceMode.WheelIndicated;
             Fh6SpeedSourceRadio.IsChecked = settings.SpeedSource == SpeedSourceMode.Fh6VehicleSpeed;
             NewtonMetersRadio.IsChecked = settings.TorqueUnit == TorqueUnit.NewtonMeters;
@@ -1237,6 +1240,55 @@ public abstract partial class ControlPanelWindow : Window
 
         _controller.ViewModel.UnitSelectionIndex = KphRadio.IsChecked == true ? 1 : 0;
         _controller.ApplyViewOptions();
+    }
+
+    private void ApplyLanguage(string language)
+    {
+        var normalized = AppLocalization.Normalize(language);
+        if (string.Equals(normalized, AppLocalization.CurrentLanguage, StringComparison.OrdinalIgnoreCase))
+        {
+            SyncLanguageChoice();
+            return;
+        }
+
+        _controller.Settings.Language = normalized;
+        AppLocalization.SetLanguage(normalized);
+        _controller.TrySavePendingSettings();
+        SyncLanguageChoice();
+    }
+
+    private void SyncLanguageChoice()
+    {
+        if (FindName("ChineseRadio") is not System.Windows.Controls.Primitives.ToggleButton chineseChoice ||
+            FindName("EnglishRadio") is not System.Windows.Controls.Primitives.ToggleButton englishChoice)
+        {
+            return;
+        }
+
+        var chinese = AppLocalization.IsChinese;
+        _syncingLanguage = true;
+        try
+        {
+            chineseChoice.IsChecked = chinese;
+            englishChoice.IsChecked = !chinese;
+        }
+        finally
+        {
+            _syncingLanguage = false;
+        }
+    }
+
+    protected void Language_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded || _syncingLanguage)
+        {
+            return;
+        }
+
+        ApplyLanguage(FindName("ChineseRadio") is System.Windows.Controls.Primitives.ToggleButton chineseChoice &&
+                      chineseChoice.IsChecked == true
+            ? AppLocalization.Chinese
+            : AppLocalization.English);
     }
 
     protected void TorqueUnit_Checked(object sender, RoutedEventArgs e)

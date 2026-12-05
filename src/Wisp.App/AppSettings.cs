@@ -48,6 +48,8 @@ public sealed class AppSettings
     public int SettingsRevision { get; set; }
     public int UdpPort { get; set; } = 5500;
     public SpeedUnit SpeedUnit { get; set; } = SpeedUnit.MilesPerHour;
+    // English is the source language; Simplified Chinese is applied to the UI at runtime.
+    public string Language { get; set; } = "en";
     public TorqueUnit TorqueUnit { get; set; } = global::Wisp.App.TorqueUnit.NewtonMeters;
     public SpeedSourceMode SpeedSource { get; set; } = SpeedSourceMode.WheelIndicated;
     public WheelAggregationMode AggregationMode { get; set; } = WheelAggregationMode.RawDrivenWheels;
@@ -356,6 +358,10 @@ public sealed class AppSettings
         {
             UdpPort = 5500;
         }
+
+        Language = Language?.StartsWith("zh", StringComparison.OrdinalIgnoreCase) == true
+            ? "zh-CN"
+            : "en";
 
         if (!Enum.IsDefined(SpeedUnit))
         {
