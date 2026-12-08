@@ -55,13 +55,12 @@ jobs:
         env:
           GRAPHICS_MODE: ${{ matrix.render }}
         run: |
-          $key='HKCU:\Software\Microsoft\Avalon.Graphics'
-          $value=Get-ItemPropertyValue -LiteralPath $key -Name DisableHWAcceleration -ErrorAction SilentlyContinue
+          $key='HKEY_CURRENT_USER\Software\Microsoft\Avalon.Graphics'
+          $value=[Microsoft.Win32.Registry]::GetValue($key,'DisableHWAcceleration',$null)
           if ($value -eq 1) { throw 'The default image already forces software drawing.' }
           if ($env:GRAPHICS_MODE -eq 'software') {
-            $null=New-Item $key -Force
-            $null=New-ItemProperty -LiteralPath $key -Name DisableHWAcceleration -PropertyType DWord -Value 1 -Force
-            if ((Get-ItemPropertyValue -LiteralPath $key -Name DisableHWAcceleration) -ne 1) { throw 'The rendering setting was not applied.' }
+            [Microsoft.Win32.Registry]::SetValue($key,'DisableHWAcceleration',1,[Microsoft.Win32.RegistryValueKind]::DWord)
+            if ([Microsoft.Win32.Registry]::GetValue($key,'DisableHWAcceleration',$null) -ne 1) { throw 'The rendering setting was not applied.' }
           }
           Write-Host "Verified WPF test mode $env:GRAPHICS_MODE."
       - name: Observe installer processes on the disposable runner
