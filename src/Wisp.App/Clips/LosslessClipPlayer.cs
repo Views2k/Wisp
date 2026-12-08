@@ -27,6 +27,7 @@ internal sealed class LosslessClipPlayer
     private LosslessMpvNative? _native;
     private LosslessPlaybackSnapshot _snapshot = new();
     private bool _closed, _paused = true;
+    private bool _pausedAtRequestedEnd;
     private int _pollPending, _notifyPending;
     private long _nextSeekId, _pendingSeekId;
     private string _stage = "created", _cleanupStatus = "not-requested";
@@ -149,7 +150,7 @@ internal sealed class LosslessClipPlayer
     internal void SetPaused(bool paused) => Queue(async () =>
     {
         if (_native is null || !Snapshot.Ready) return;
-        if (!paused && _native.Flag("eof-reached") == true)
+        if (!paused && (_pausedAtRequestedEnd || _native.Flag("eof-reached") == true))
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(15));
@@ -198,6 +199,7 @@ internal sealed class LosslessClipPlayer
     {
         var player = _native!;
         SetStage("seeking");
+        _pausedAtRequestedEnd = false;
         Publish(Snapshot with { Buffering = true, Ended = false });
         player.DrainEvents();
         var previous = player.Restarts;
@@ -205,6 +207,8 @@ internal sealed class LosslessClipPlayer
         do { await TickAsync(token).ConfigureAwait(false); }
         while (player.Flag("seeking") == true || player.Flag("paused-for-cache") != false ||
             player.Restarts <= previous && !(seconds >= Snapshot.Duration && player.Flag("eof-reached") == true));
+        // A paused video-only seek can land on the last frame without setting mpv's EOF flag.
+        _pausedAtRequestedEnd = _paused && seconds >= Snapshot.Duration;
         SetStage(_paused ? "paused" : "playing");
     }
 
@@ -248,7 +252,7 @@ internal sealed class LosslessClipPlayer
     {
         if (_native is null || !Snapshot.Ready) return;
         _native.DrainEvents();
-        var ended = _native.Flag("eof-reached") == true;
+        var ended = _pausedAtRequestedEnd || _native.Flag("eof-reached") == true;
         if (ended)
         {
             _native.DrainEvents();
