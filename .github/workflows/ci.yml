@@ -1,4 +1,4 @@
-name: Windows 11 installation directory comparison
+name: Windows 11 installer system trace
 on: workflow_dispatch
 permissions:
   contents: read
@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        location: [temp, default]
+        location: [temp]
         sample: [1, 2]
     runs-on: windows-11-arm
     timeout-minutes: 10
@@ -79,6 +79,15 @@ jobs:
           TRACE_TOKEN: ${{ github.token }}
           TRACE_RUNNER: ${{ matrix.location }}-${{ matrix.sample }}
         run: |
+          Start-Process -FilePath (Get-Command pwsh.exe).Source -ArgumentList '-NoProfile','-NonInteractive','-File','.github/scripts/record-windows-system.ps1' -WindowStyle Hidden
+          $deadline=[DateTime]::UtcNow.AddSeconds(20)
+          while (!(Test-Path outputs/installer-lifecycle/system-subscribed) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+          if (!(Test-Path outputs/installer-lifecycle/system-subscribed)) { throw 'System event subscription did not start.' }
+          eventcreate /T INFORMATION /ID 200 /L APPLICATION /SO WispInstallerControl /D 'Windows 11 installer observer control'
+          if ($LASTEXITCODE) { throw 'Windows test event could not be written.' }
+          $deadline=[DateTime]::UtcNow.AddSeconds(20)
+          while (!(Test-Path outputs/installer-lifecycle/system-control-seen) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
+          if (!(Test-Path outputs/installer-lifecycle/system-control-seen)) { throw 'Test event did not reach the off-machine recorder.' }
           Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList '.github/scripts/network-heartbeat.py' -WindowStyle Hidden
           python ./.github/scripts/instrument-issue228.py
           if ($LASTEXITCODE) { throw 'Instrumentation did not match.' }
