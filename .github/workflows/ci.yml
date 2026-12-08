@@ -1,16 +1,15 @@
-name: Windows 11 upgrade isolation comparison
+name: Windows 11 window and firewall controls
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   upgrade:
     if: github.repository == 'Views2k/Wisp' && github.actor == github.repository_owner && github.ref_name == 'investigate/installer-upgrade-228-dec07'
-    name: Windows 11 ${{ matrix.order }}-${{ matrix.sample }}
+    name: Windows 11 ${{ matrix.control }}
     strategy:
       fail-fast: false
       matrix:
-        order: [fresh-first, upgrade-only]
-        sample: [1, 2, 3]
+        control: [curl, window, window-blocked]
     runs-on: windows-11-arm
     timeout-minutes: 10
     permissions:
@@ -29,35 +28,9 @@ jobs:
             throw 'The installer lifecycle requires a Windows 11 desktop runner.'
           }
           Write-Host "Installer platform: $($os.Caption) ($([Runtime.InteropServices.RuntimeInformation]::OSArchitecture))"
-      - name: Verify the candidate from the failing run
+      - name: Create recorder directory
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $record = gh api 'repos/Views2k/Wisp/actions/artifacts/16124756042' | ConvertFrom-Json
-          if ($LASTEXITCODE -or $record.digest -cne 'sha256:884915a43aa26d7b98f25c06029fdc858446383d198ccf1442e2cb007159e228' -or $record.workflow_run.head_sha -cne '607602527352c6f6b01dceee91475263311e7b33') { throw 'Candidate archive identity changed.' }
-          $package = Join-Path $env:RUNNER_TEMP 'wisp-original-candidate.zip'
-          gh api 'repos/Views2k/Wisp/actions/artifacts/16124756042/zip' > $package
-          if ($LASTEXITCODE -or ('sha256:'+(Get-FileHash -LiteralPath $package).Hash.ToLowerInvariant()) -cne $record.digest) { throw 'Candidate archive checksum differs.' }
-          [void][IO.Directory]::CreateDirectory('outputs/installer-lifecycle')
-          $zip = [IO.Compression.ZipFile]::OpenRead($package)
-          try {
-            foreach ($name in @('Wisp-Setup-2.7.8.exe','Wisp-Setup-2.7.8.exe.sha256')) {
-              $entry = $zip.GetEntry($name)
-              if (!$entry -or $entry.Length -gt 536870912) { throw 'Missing candidate member.' }
-              [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path (Resolve-Path outputs) $name),$false)
-            }
-          } finally { $zip.Dispose() }
-          $hash=(Get-FileHash -LiteralPath outputs/Wisp-Setup-2.7.8.exe).Hash.ToLowerInvariant()
-          if ((Get-Content -Raw -LiteralPath outputs/Wisp-Setup-2.7.8.exe.sha256).Trim() -notmatch ('^'+$hash+'(?:\s|$)')) { throw 'Candidate installer checksum differs.' }
-          Write-Host "Verified installer SHA-256 $hash"
-      - name: Verify published baseline
-        id: baseline
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ./.github/scripts/Get-InstallerUpgradeBaseline.ps1 -TargetVersion '2.7.8'
+        run: New-Item -ItemType Directory outputs/installer-lifecycle -Force | Out-Null
       - name: Record Windows process lifetimes
         shell: pwsh
         run: |
@@ -73,7 +46,7 @@ jobs:
         shell: pwsh
         env:
           TRACE_TOKEN: ${{ github.token }}
-          TRACE_RUNNER: ${{ matrix.order }}-${{ matrix.sample }}
+          TRACE_RUNNER: ${{ matrix.control }}
         run: |
           python ./.github/scripts/instrument-issue228.py
           if ($LASTEXITCODE) { throw 'Instrumentation did not match.' }
@@ -81,24 +54,12 @@ jobs:
           $limit=[DateTime]::UtcNow.AddSeconds(20)
           while (!(Test-Path outputs/installer-lifecycle/recorder-ready) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 200 }
           if (!(Test-Path outputs/installer-lifecycle/recorder-ready)) { throw 'Checkpoint recorder did not start.' }
-      - name: Test fresh install and manual recovery
-        if: matrix.order == 'fresh-first'
-        shell: pwsh
-        timeout-minutes: 5
-        run: |
-          . ./.github/scripts/Issue228Trace.ps1
-          Write-FreezeTrace 'fresh setup'
-          ./.github/scripts/Invoke-InstallerLifecycleCanary.ps1 -InstallerPath (Resolve-Path outputs/Wisp-Setup-2.7.8.exe).Path -ExpectedVersion '2.7.8'
-      - name: Test published 2.7.7 upgrade, restart, preservation and uninstall
+      - name: Exercise the OS control without installing Wisp
         shell: pwsh
         timeout-minutes: 5
         env:
-          BASELINE_PATH: ${{ steps.baseline.outputs.installer }}
-          BASELINE_VERSION: ${{ steps.baseline.outputs.version }}
-        run: |
-          . ./.github/scripts/Issue228Trace.ps1
-          Write-FreezeTrace 'upgrade setup'
-          ./.github/scripts/Invoke-InstallerLifecycleCanary.ps1 -InstallerPath (Resolve-Path outputs/Wisp-Setup-2.7.8.exe).Path -ExpectedVersion '2.7.8' -BaselineInstallerPath $env:BASELINE_PATH -BaselineVersion $env:BASELINE_VERSION
+          CASE: ${{ matrix.control }}
+        run: ./.github/scripts/Probe-DesktopLifecycle.ps1 -Case $env:CASE
       - name: Close the checkpoint recorder
         if: always()
         shell: pwsh
@@ -114,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-11-stages-${{ matrix.order }}-${{ matrix.sample }}
+          name: windows-11-stages-${{ matrix.control }}
           path: outputs/installer-lifecycle/*.log
           if-no-files-found: error
           retention-days: 7

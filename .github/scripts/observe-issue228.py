@@ -12,7 +12,7 @@ token = os.environ.pop("TRACE_TOKEN")
 commit = os.environ["GITHUB_SHA"]
 runner = os.environ["TRACE_RUNNER"]
 assert os.environ["GITHUB_REPOSITORY"]=="Views2k/Wisp" and os.environ["GITHUB_REF_NAME"]=="investigate/installer-upgrade-228-dec07"
-assert re.fullmatch(r"(?:fresh-first|upgrade-only)-[123]",runner)
+assert runner in {"curl","window","window-blocked"}
 assert re.fullmatch("[a-f0-9]{40}",commit)
 url = "https://api.github.com/repos/Views2k/Wisp/statuses/"+commit
 context = "installer-trace/"+os.environ["GITHUB_RUN_ID"]+"/"+runner
@@ -27,6 +27,7 @@ sub = {"Fresh installer canary","First-run Wisp Setup","In-place update canary",
 state = {"started","launch returned","before process wait","completed","window detected","close requested","parent launch started","parent launch returned","parent window detected","digest check started","digest rejected","handoff started","parent exited","application restarted"}
 native = {"restart-manager-registering-files","restart-manager-resources-ready","restart-manager-query-started","restart-manager-query-completed","restart-manager-query-failed","restart-manager-no-applications","restart-manager-application-wisp","restart-manager-application-wisp-updater","restart-manager-application-found","installation-started","installation-succeeded","setup-deinitializing"}
 def safe(label):
+    if re.fullmatch(r"probe [1-8] (?:begin|end)",label): return True
     if label in {"second fresh","second upgrade","second end"}: return True
     if label in labels: return True
     pieces=label.split("|")
