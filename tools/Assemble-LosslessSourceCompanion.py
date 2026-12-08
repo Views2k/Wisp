@@ -21,7 +21,6 @@ OUTPUT = REPO / "work/lossless-source-companion"
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_TOTAL = 320 * 1024 * 1024
 MAX_NOTICES = 16 * 1024 * 1024
-COMMIT = "4896d0e06d19ac40b46802cf7dc167d432f3fd63"
 
 
 def owned(path: Path) -> Path:
@@ -245,8 +244,11 @@ def main():
     report = {"schemaVersion": 1, "complete": False, "executedDownloadedCode": False, "archives": [], "failures": [], "notices": []}
     total = 0
     jobs = [(item["component"], item["archive"], item["url"], "sha512", item["sha512"], item) for item in manifest["upstreamSources"]]
-    sharp = manifest["packages"][0]
-    jobs.append(("libvlcsharp", f"libvlcsharp-{COMMIT}.tar.gz", sharp["sourceArchiveUrl"], "sha256", sharp["sourceArchiveSha256"], sharp))
+    sharp = next(item for item in manifest["packages"] if item["id"] == "LibVLCSharp")
+    commit = sharp["sourceCommit"]
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("managed_source_commit_invalid")
+    jobs.append(("libvlcsharp", f"libvlcsharp-{commit}.tar.gz", sharp["sourceArchiveUrl"], "sha256", sharp["sourceArchiveSha256"], sharp))
     for component, name, url, algorithm, expected, entry in jobs:
         if time.monotonic() - started > 600:
             report["failures"].append({"component": component, "reason": "assembly_time_limit"}); break
@@ -261,10 +263,8 @@ def main():
             if component == "libvlcsharp":
                 with tarfile.open(target) as archive:
                     roots = {path.parts[0] for _, path in members(archive)}
-                    if roots != {"libvlcsharp-" + COMMIT}:
+                    if roots != {f"LibVLCSharp-{commit}-{commit}"}:
                         raise ValueError("managed_source_commit_root_mismatch")
-                sharp["sourceArchiveSha256"] = fetched["sha256"]
-                sharp["sourceArchiveVerification"] = "Fetched over HTTPS from the pinned official repository commit; exact archive root checked; SHA256 recorded."
             else:
                 entry["fetchedAndVerified"] = True
                 entry["archiveSha256"] = fetched["sha256"]

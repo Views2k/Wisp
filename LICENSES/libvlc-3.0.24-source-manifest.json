@@ -5,12 +5,12 @@
   "packages": [
     {
       "id": "LibVLCSharp",
-      "version": "3.10.1",
-      "sha256": "b02486d628519115879db93ef6fe0b2d46c62095f6f72114e5dfa8df9a77f332",
-      "sourceCommit": "4896d0e06d19ac40b46802cf7dc167d432f3fd63",
-      "sourceArchiveUrl": "https://github.com/videolan/libvlcsharp/archive/4896d0e06d19ac40b46802cf7dc167d432f3fd63.tar.gz",
-      "sourceArchiveSha256": "856011e4130e210d04cb2feb64b0705cc9cd01b97467ad82aa3e5b49fbb1acbb",
-      "sourceArchiveVerification": "Fetched over HTTPS from the pinned official repository commit; exact archive root checked; SHA256 recorded."
+      "version": "3.10.2",
+      "sha256": "a7473e6d7c3595c74d3fb42bb0791053224d07b797adcee8c16f00e6f99bb8f9",
+      "sourceCommit": "3082c09ca955131c705fc4767fde03e9c4a14999",
+      "sourceArchiveUrl": "https://code.videolan.org/api/v4/projects/videolan%2FLibVLCSharp/repository/archive.tar.gz?sha=3082c09ca955131c705fc4767fde03e9c4a14999",
+      "sourceArchiveSha256": "a4da34c2ceac638b77ea3d58e6ac78915d2207883cebbd7509830f70c2a1a910",
+      "sourceArchiveVerification": "The official VideoLAN tag and the signed NuGet package name the same commit. All 698 regular files in the GitLab archive match its Git blobs."
     },
     {
       "id": "VideoLAN.LibVLC.Windows",

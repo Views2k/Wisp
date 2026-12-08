@@ -395,7 +395,7 @@ internal static class Program
         public string? Failure { get; set; }
         public string? ExceptionType { get; set; }
         public int? ExceptionHResult { get; set; }
-        public string ManagedPackage => "LibVLCSharp 3.10.1";
+        public string ManagedPackage => "LibVLCSharp 3.10.2";
         public string NativePackage => "VideoLAN.LibVLC.Windows 3.0.24";
         public string SourceSha256 => ExpectedSha256;
         public string? NativeDllSha256 { get; set; }

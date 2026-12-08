@@ -4287,9 +4287,9 @@
     "scope": "amf/public/include plus upstream root license, exactly the subtree copied by the pinned recipe."
   },
   "libvlcSourceCompanion": {
-    "filename": "Wisp-2.6.0-clips-lossless-20261001-01-library-sources.zip",
-    "bytes": 89361919,
-    "sha256": "d1b88f3a479a2e3d946435c0626a3fd30dc282270cd6ddd68d0cb8e9196587c6"
+    "filename": "LibVLC-3.0.24-LibVLCSharp-3.10.2-library-sources.zip",
+    "bytes": 89361813,
+    "sha256": "55313fd7c3ca4cf90324158f91b497074b9a6b6b21f24b6678baa72f8ed2ef5c"
   },
   "compiledRustPackages": [
     {
@@ -4626,9 +4626,9 @@
     }
   ],
   "sourceCompanion": {
-    "filename": "Wisp-2.6.0-clips-recovery-20261001-library-sources.zip",
-    "bytes": 879043478,
-    "sha256": "6ee69a19f4b28c198c79f5f48b11a639bd7d6372b36f333c3ee4873aaf6d5ccc",
-    "enclosedManifestSha256": "48eadebfb4936ce3fea14b68a237e48fbabaa53c390f3885c6321f3fbeb90d01"
+    "filename": "Wisp-2.7.8-library-sources.zip",
+    "bytes": 879043352,
+    "sha256": "6c5c0eaa688016a065c80310e1b0a4ee231a3233f054bc78591f37c0e3725c9b",
+    "enclosedManifestSha256": "1e12cfa5eb16d44f70004fc8ead53f8628fe8a1ca507f8c41aa1ac8f4adf2829"
   }
 }

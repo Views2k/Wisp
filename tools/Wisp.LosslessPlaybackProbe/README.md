@@ -1,6 +1,6 @@
 # Isolated lossless playback feasibility probe
 
-This project is outside the product and solution. It tests official `LibVLCSharp 3.10.1` plus `VideoLAN.LibVLC.Windows 3.0.24`; there is no WPF VideoView package, system install, product dependency or product license change. Root owns restore, build and execution. No capture or game memory read is performed.
+This project is outside the product and solution. It tests official `LibVLCSharp 3.10.2` plus `VideoLAN.LibVLC.Windows 3.0.24`; there is no WPF VideoView package, system install, product dependency or product license change. Root owns restore, build and execution. No capture or game memory read is performed.
 
 The only accepted media is the existing generated 16-frame, 1280x720, 60 fps, silent fixture from `../Wisp.RecorderPrototype/LosslessProbe/NvencRgbFixture.cpp`. Its MP4 is 15,097,409 bytes with SHA-256 `584257587584AC7A35485C58BA00EBE5595B6A4B53F0CF3F9FF2FC1D7BA47F16`. Root independently verified all 44,236,800 decoded RGB samples before this probe. Do not point the probe at a user recording or change its hash to admit one.
 
@@ -49,7 +49,7 @@ If MSBuild uses a different output layout, root must inspect it and use the exac
 
 ## Primary API references
 
-- [Official managed package](https://www.nuget.org/packages/LibVLCSharp/3.10.1) and [official native package](https://www.nuget.org/packages/VideoLAN.LibVLC.Windows/3.0.24).
+- [Official managed package](https://www.nuget.org/packages/LibVLCSharp/3.10.2) and [official native package](https://www.nuget.org/packages/VideoLAN.LibVLC.Windows/3.0.24).
 - [LibVLCSharp MediaPlayer](https://github.com/videolan/libvlcsharp/blob/3.x/src/LibVLCSharp/Shared/MediaPlayer.cs): native HWND, snapshot, muted playback, events and synchronous Stop semantics.
 - [LibVLCSharp best practices](https://github.com/videolan/libvlcsharp/blob/3.x/docs/best_practices.md): shared engine lifetime and avoiding native callback reentrancy.
 - [VLC 3 input state](https://github.com/videolan/vlc-3.0/blob/master/src/input/input.c): start-paused behavior.
