@@ -194,8 +194,10 @@ display label (for example, Wisp 1.1). This anonymous update path requires
 a public repository and public release assets. The local packaging script does
 not publish GitHub releases.
 
-The installer job also runs the real Inno artifact through a lifecycle canary on
-the ephemeral `windows-latest` user profile. It installs into a unique
+The installer job runs the shipped x64 installer on a clean Windows 11 desktop.
+The standard `windows-11-arm` runner uses Windows x64 emulation. The release
+workflow checks per-application network isolation on Windows 11 before building
+the candidate. The installer job installs into a unique
 `RUNNER_TEMP` directory, verifies the installed identities and current-user
 registration, launches the installed application and waits for the real
 `Wisp Setup` window, then closes it within a bounded timeout. The canary seeds a

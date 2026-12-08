@@ -63,7 +63,7 @@ jobs:
   validation-plan:
     if: github.event_name != 'pull_request'
     name: Choose validation scope
-    runs-on: ubuntu-latest
+    runs-on: windows-11-arm
     timeout-minutes: 3
     permissions:
       actions: read
@@ -96,6 +96,12 @@ jobs:
             "Previous full validation: $($plan.baselineRunUrl) at $($plan.baselineCommit). No new installer will be built." >> $env:GITHUB_STEP_SUMMARY
           }
 
+      - name: Verify installer canary network isolation
+        if: steps.plan.outputs.mode == 'full'
+        timeout-minutes: 2
+        shell: pwsh
+        run: ./.github/scripts/Test-InstallerNetworkIsolation.ps1
+
   test:
     name: Release build and test
     if: always() && github.event_name != 'pull_request'
@@ -125,12 +131,6 @@ jobs:
       - name: Validate repository policy
         shell: pwsh
         run: ./.github/scripts/Test-RepositoryPolicy.ps1
-
-      - name: Verify installer canary network isolation
-        if: needs.validation-plan.outputs.mode == 'full'
-        timeout-minutes: 2
-        shell: pwsh
-        run: ./.github/scripts/Test-InstallerNetworkIsolation.ps1
 
       - name: Validate release tag provenance
         if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/V')
@@ -291,7 +291,7 @@ jobs:
     name: Build installer
     if: always() && github.event_name != 'pull_request'
     needs: [validation-plan, test]
-    runs-on: ${{ needs.validation-plan.outputs.mode == 'docs-only' && 'ubuntu-latest' || 'windows-latest' }}
+    runs-on: ${{ needs.validation-plan.outputs.mode == 'docs-only' && 'ubuntu-latest' || 'windows-11-arm' }}
     timeout-minutes: 10
     permissions:
       actions: read
@@ -310,6 +310,12 @@ jobs:
           }
           if ($env:PLAN_MODE -eq 'docs-only') {
             "Packaging inputs match the published baseline. Previous installer lifecycle verification: $env:EVIDENCE. No installer was built for this documentation change." >> $env:GITHUB_STEP_SUMMARY
+          } else {
+            $os = Get-CimInstance Win32_OperatingSystem -Property Caption, ProductType
+            if ($os.ProductType -ne 1 -or $os.Caption -notmatch '^Microsoft Windows 11(?:\s|$)') {
+              throw 'The installer lifecycle requires a Windows 11 desktop runner.'
+            }
+            Write-Host "Installer platform: $($os.Caption) ($([Runtime.InteropServices.RuntimeInformation]::OSArchitecture))"
           }
 
       - name: Check out source
