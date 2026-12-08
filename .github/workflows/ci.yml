@@ -5,13 +5,13 @@ permissions:
 jobs:
   upgrade:
     if: github.repository == 'Views2k/Wisp' && github.actor == github.repository_owner && github.ref_name == 'investigate/installer-upgrade-228-dec07'
-    name: Upgrade on ${{ matrix.image }}-${{ matrix.sample }}
+    name: Upgrade on ${{ matrix.render }}-${{ matrix.sample }}
     strategy:
       fail-fast: false
       matrix:
-        image: [windows-latest, windows-2022]
-        sample: [1, 2]
-    runs-on: ${{ matrix.image }}
+        render: [default, software]
+        sample: [1, 2, 3]
+    runs-on: windows-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -50,6 +50,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./.github/scripts/Get-InstallerUpgradeBaseline.ps1 -TargetVersion '2.7.8'
+      - name: Select the test account's WPF rendering mode
+        shell: pwsh
+        env:
+          GRAPHICS_MODE: ${{ matrix.render }}
+        run: |
+          $key='HKCU:\Software\Microsoft\Avalon.Graphics'
+          $value=Get-ItemPropertyValue -LiteralPath $key -Name DisableHWAcceleration -ErrorAction SilentlyContinue
+          if ($value -eq 1) { throw 'The default image already forces software drawing.' }
+          if ($env:GRAPHICS_MODE -eq 'software') {
+            $null=New-Item $key -Force
+            $null=New-ItemProperty -LiteralPath $key -Name DisableHWAcceleration -PropertyType DWord -Value 1 -Force
+            if ((Get-ItemPropertyValue -LiteralPath $key -Name DisableHWAcceleration) -ne 1) { throw 'The rendering setting was not applied.' }
+          }
+          Write-Host "Verified WPF test mode $env:GRAPHICS_MODE."
       - name: Observe installer processes on the disposable runner
         shell: pwsh
         run: |
@@ -65,7 +79,7 @@ jobs:
         shell: pwsh
         env:
           TRACE_TOKEN: ${{ github.token }}
-          TRACE_RUNNER: ${{ matrix.image }}-${{ matrix.sample }}
+          TRACE_RUNNER: ${{ matrix.render }}-${{ matrix.sample }}
         run: |
           python ./.github/scripts/instrument-issue228.py
           if ($LASTEXITCODE) { throw 'Source instrumentation did not match.' }
@@ -121,7 +135,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: installer-stages-${{ matrix.image }}-${{ matrix.sample }}
+          name: installer-stages-${{ matrix.render }}-${{ matrix.sample }}
           path: outputs/installer-lifecycle/*.log
           if-no-files-found: warn
           retention-days: 7
