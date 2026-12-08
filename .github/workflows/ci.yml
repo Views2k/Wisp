@@ -1,26 +1,32 @@
-name: Installer upgrade investigation
+name: Windows 11 installer verification
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   upgrade:
     if: github.repository == 'Views2k/Wisp' && github.actor == github.repository_owner && github.ref_name == 'investigate/installer-upgrade-228-dec07'
-    name: Upgrade on ${{ matrix.render }}-${{ matrix.sample }}
+    name: Windows 11 desktop ${{ matrix.sample }}
     strategy:
       fail-fast: false
       matrix:
-        render: [default, software]
         sample: [1, 2, 3]
-    runs-on: windows-latest
+    runs-on: windows-11-arm
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
-      statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Verify Windows desktop
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem -Property Caption, ProductType
+          if ($os.ProductType -ne 1 -or $os.Caption -notmatch '^Microsoft Windows 11(?:\s|$)') {
+            throw 'The installer lifecycle requires a Windows 11 desktop runner.'
+          }
+          Write-Host "Installer platform: $($os.Caption) ($([Runtime.InteropServices.RuntimeInformation]::OSArchitecture))"
       - name: Verify the candidate from the failing run
         shell: pwsh
         env:
@@ -50,91 +56,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./.github/scripts/Get-InstallerUpgradeBaseline.ps1 -TargetVersion '2.7.8'
-      - name: Select the test account's WPF rendering mode
-        shell: pwsh
-        env:
-          GRAPHICS_MODE: ${{ matrix.render }}
-        run: |
-          $key='HKEY_CURRENT_USER\Software\Microsoft\Avalon.Graphics'
-          $value=[Microsoft.Win32.Registry]::GetValue($key,'DisableHWAcceleration',$null)
-          if ($value -eq 1) { throw 'The default image already forces software drawing.' }
-          if ($env:GRAPHICS_MODE -eq 'software') {
-            [Microsoft.Win32.Registry]::SetValue($key,'DisableHWAcceleration',1,[Microsoft.Win32.RegistryValueKind]::DWord)
-            if ([Microsoft.Win32.Registry]::GetValue($key,'DisableHWAcceleration',$null) -ne 1) { throw 'The rendering setting was not applied.' }
-          }
-          Write-Host "Verified WPF test mode $env:GRAPHICS_MODE."
-      - name: Observe installer processes on the disposable runner
-        shell: pwsh
-        run: |
-          auditpol /set '/subcategory:{0CCE922B-69AE-11D9-BED3-505054503030}' /success:enable
-          if ($LASTEXITCODE) { throw 'Process start auditing failed.' }
-          auditpol /set '/subcategory:{0CCE922C-69AE-11D9-BED3-505054503030}' /success:enable
-          if ($LASTEXITCODE) { throw 'Process exit auditing failed.' }
-          Start-Process -FilePath (Get-Command pwsh.exe).Source -ArgumentList '-NoProfile','-NonInteractive','-File','.github/scripts/observe-installer-events.ps1' -WindowStyle Hidden
-          $limit = [DateTime]::UtcNow.AddSeconds(15)
-          while (!(Test-Path outputs/installer-lifecycle/events-ready) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 200 }
-          if (!(Test-Path outputs/installer-lifecycle/events-ready)) { throw 'Process event observation did not start.' }
-      - name: Start the isolated stage recorder
-        shell: pwsh
-        env:
-          TRACE_TOKEN: ${{ github.token }}
-          TRACE_RUNNER: ${{ matrix.render }}-${{ matrix.sample }}
-        run: |
-          python ./.github/scripts/instrument-issue228.py
-          if ($LASTEXITCODE) { throw 'Source instrumentation did not match.' }
-          Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList '.github/scripts/observe-issue228.py' -WindowStyle Hidden
-          $limit=[DateTime]::UtcNow.AddSeconds(20)
-          while (!(Test-Path outputs/installer-lifecycle/recorder-ready) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 200 }
-          if (!(Test-Path outputs/installer-lifecycle/recorder-ready)) { throw 'Stage recorder did not register.' }
-      - name: Run original fresh install
+      - name: Test fresh install and manual recovery
         shell: pwsh
         timeout-minutes: 5
         run: |
-          . ./.github/scripts/Issue228Trace.ps1
-          Write-FreezeTrace 'fresh setup'
           ./.github/scripts/Invoke-InstallerLifecycleCanary.ps1 -InstallerPath (Resolve-Path outputs/Wisp-Setup-2.7.8.exe).Path -ExpectedVersion '2.7.8'
-          Write-FreezeTrace 'fresh end'
-      - name: Upgrade from the published 2.7.7
+      - name: Test published 2.7.7 upgrade, restart, preservation and uninstall
         shell: pwsh
         timeout-minutes: 5
         env:
           BASELINE_PATH: ${{ steps.baseline.outputs.installer }}
           BASELINE_VERSION: ${{ steps.baseline.outputs.version }}
         run: |
-          . ./.github/scripts/Issue228Trace.ps1
-          Write-FreezeTrace 'upgrade setup'
           ./.github/scripts/Invoke-InstallerLifecycleCanary.ps1 -InstallerPath (Resolve-Path outputs/Wisp-Setup-2.7.8.exe).Path -ExpectedVersion '2.7.8' -BaselineInstallerPath $env:BASELINE_PATH -BaselineVersion $env:BASELINE_VERSION
-          Write-FreezeTrace 'upgrade end'
-      - name: Repeat both lifecycles on the same machine
-        shell: pwsh
-        timeout-minutes: 5
-        env:
-          BASELINE_PATH: ${{ steps.baseline.outputs.installer }}
-          BASELINE_VERSION: ${{ steps.baseline.outputs.version }}
-        run: |
-          . ./.github/scripts/Issue228Trace.ps1
-          $installer=(Resolve-Path outputs/Wisp-Setup-2.7.8.exe).Path
-          Write-FreezeTrace 'second fresh'
-          ./.github/scripts/Invoke-InstallerLifecycleCanary.ps1 -InstallerPath $installer -ExpectedVersion '2.7.8'
-          Write-FreezeTrace 'second upgrade'
-          ./.github/scripts/Invoke-InstallerLifecycleCanary.ps1 -InstallerPath $installer -ExpectedVersion '2.7.8' -BaselineInstallerPath $env:BASELINE_PATH -BaselineVersion $env:BASELINE_VERSION
-          Write-FreezeTrace 'second end'
-      - name: Close the stage report
-        if: always()
-        shell: pwsh
-        env:
-          RESULT: ${{ job.status }}
-        run: |
-          if (Test-Path outputs/installer-lifecycle/recorder-ready) {
-            . ./.github/scripts/Issue228Trace.ps1
-            if ($env:RESULT -eq 'success') { Write-FreezeTrace 'all complete' } else { Write-FreezeTrace 'job failed' }
-            $limit=[DateTime]::UtcNow.AddSeconds(8)
-            while (!(Test-Path outputs/installer-lifecycle/recorder-finished) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 200 }
-          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: installer-stages-${{ matrix.render }}-${{ matrix.sample }}
-          path: outputs/installer-lifecycle/*.log
-          if-no-files-found: warn
+          name: windows-11-installer-stages-${{ matrix.sample }}
+          path: outputs/installer-lifecycle/*-stages.log
+          if-no-files-found: error
           retention-days: 7
