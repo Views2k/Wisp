@@ -341,6 +341,7 @@ jobs:
         run: python ./tools/release_sources.py verify --directory outputs
 
       - name: Test installer lifecycle
+        id: fresh-lifecycle
         if: needs.validation-plan.outputs.mode == 'full'
         timeout-minutes: 5
         shell: pwsh
@@ -351,6 +352,15 @@ jobs:
           ./.github/scripts/Invoke-InstallerLifecycleCanary.ps1 `
             -InstallerPath $installer `
             -ExpectedVersion $version
+
+      - name: Save fresh install diagnostics
+        if: always() && steps.fresh-lifecycle.outcome && steps.fresh-lifecycle.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-lifecycle-diagnostics-fresh-${{ github.sha }}-${{ github.run_attempt }}
+          path: outputs/installer-lifecycle/fresh-stages.log
+          if-no-files-found: ${{ steps.fresh-lifecycle.outcome == 'success' && 'error' || 'warn' }}
+          retention-days: 7
 
       - name: Download verified published upgrade baseline
         id: upgrade-baseline
@@ -365,6 +375,7 @@ jobs:
           ./.github/scripts/Get-InstallerUpgradeBaseline.ps1 -TargetVersion $version
 
       - name: Test published-version upgrade
+        id: upgrade-lifecycle
         if: needs.validation-plan.outputs.mode == 'full'
         timeout-minutes: 5
         shell: pwsh
@@ -380,13 +391,13 @@ jobs:
             -BaselineInstallerPath $env:BASELINE_INSTALLER `
             -BaselineVersion $env:BASELINE_VERSION
 
-      - name: Upload installer lifecycle diagnostics
-        if: always() && needs.validation-plan.outputs.mode == 'full'
+      - name: Save published upgrade diagnostics
+        if: always() && steps.upgrade-lifecycle.outcome && steps.upgrade-lifecycle.outcome != 'skipped'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer-lifecycle-diagnostics-${{ github.sha }}
-          path: outputs/installer-lifecycle/*-stages.log
-          if-no-files-found: warn
+          name: installer-lifecycle-diagnostics-upgrade-${{ github.sha }}-${{ github.run_attempt }}
+          path: outputs/installer-lifecycle/upgrade-stages.log
+          if-no-files-found: ${{ steps.upgrade-lifecycle.outcome == 'success' && 'error' || 'warn' }}
           retention-days: 7
 
       - name: Upload installer bundle
