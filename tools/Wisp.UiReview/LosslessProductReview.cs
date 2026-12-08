@@ -241,7 +241,7 @@ internal static class LosslessProductReview
                 });
             }
         }
-        var expectedChecks = (latestReportedClip ? 16 : withSyntheticAac || reportedClip ? 15 : 14) +
+        var expectedChecks = (latestReportedClip ? 16 : 15) +
             (immediateStart ? 2 : 0) + (freshSave ? 2 : 0);
         report.Completed = report.Failure is null && report.Checks.Count == expectedChecks && report.Checks.All(item => item.Passed) &&
             report.ForegroundUnchanged && report.AppsClosedAtEnd && report.OwnedWindowClosed && report.PlayerCleanupConfirmed &&
@@ -457,6 +457,14 @@ internal static class LosslessProductReview
             await Until(() => observed.Snapshot.Ended && Equals(play.Content, "Play again"));
             await Hold(.2, () => observed.Snapshot.Ended);
             Check(Math.Abs(observed.Snapshot.Position - observed.Snapshot.Duration) < .034, "paused-endpoint-seek-completes");
+            if (!reportedClip && !withSyntheticAac)
+            {
+                Stage("replay-from-paused-endpoint"); Click(play);
+                await Until(() => !observed.Snapshot.Ended && observed.Snapshot.Position is >= .12 and < 1);
+                Click(play);
+                await Until(() => Equals(play.Content, "Play") && !observed.Snapshot.Buffering);
+                Check(!observed.Snapshot.Ended && observed.Snapshot.Position < 1, "replay-from-paused-endpoint");
+            }
             var seekPosition = reportedClip ? 1.25 : 1;
             Stage("paused-seek"); position.Value = seekPosition;
             await Until(() => Math.Abs(observed.Snapshot.Position - seekPosition) <= .05);
