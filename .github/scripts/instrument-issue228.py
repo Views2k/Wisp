@@ -39,33 +39,16 @@ after='''    Write-FreezeTrace 'ready signalled'
     if (-not $finished -or $Parent.ExitCode -ne 0) {'''
 assert s.count(before)==1
 s=s.replace(before,after)
-key="""    Invoke-IsolatedCanaryApplication $canaryApplication {
-        Assert-FirstRunSetupLaunch $canaryApplication
-    }"""
+key="$stateDirectory = Join-Path $localApplicationData 'Wisp'"
 assert s.count(key)==1
-s=s.replace(key,"""    if ($env:WISP_COMPONENT_CONTROL -eq 'app-only') {
-        foreach ($n in 1..6) {
-            Write-FreezeTrace "probe $n begin"
-            Invoke-IsolatedCanaryApplication $canaryApplication { Assert-FirstRunSetupLaunch $canaryApplication }
-            Write-FreezeTrace "probe $n end"
-        }
-    } elseif ($env:WISP_COMPONENT_CONTROL -ne 'install-only') {
-        throw 'Unknown diagnostic component.'
-    }
-""")
-key="""    if ($BaselineInstallerPath) {
-        Invoke-IsolatedCanaryApplication $canaryApplication {"""
+s=s.replace(key,"""if ($env:WISP_PATH_CONTROL -eq 'default') {
+    $installDirectory = Join-Path $localApplicationData 'Programs/Wisp'
+    if (Test-Path -LiteralPath $installDirectory) { throw 'Default application directory already exists.' }
+} elseif ($env:WISP_PATH_CONTROL -ne 'temp') { throw 'Unknown path control.' }
+"""+key)
+key='    $freshLog = Join-Path'
 assert s.count(key)==1
-s=s.replace(key,"""    if ($env:WISP_COMPONENT_CONTROL -eq 'install-only') {
-        foreach ($n in 1..6) {
-            Write-FreezeTrace "probe $n begin"
-            Invoke-CheckedProcess $installer ($installArguments + @('/WISPUPDATE', "/LOG=`"$updateLog`"", '/LOGCLOSEAPPLICATIONS')) 'In-place update canary' $updateLog
-            Assert-RegisteredInstallation
-            Assert-InstalledExecutable $canaryApplication 'Wisp'
-            Write-FreezeTrace "probe $n end"
-        }
-    } elseif ($BaselineInstallerPath) {
-        Invoke-IsolatedCanaryApplication $canaryApplication {""")
+s=s.replace(key,"    if ($env:WISP_PATH_CONTROL -eq 'default') { $installArguments = @($installArguments | Where-Object { $_ -notlike '/DIR=*' }) }\n"+key)
 worker.write_text(s,encoding="utf-8")
 s=enable(sup.read_text())
 for key,stage in [

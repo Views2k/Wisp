@@ -12,7 +12,7 @@ token = os.environ.pop("TRACE_TOKEN")
 commit = os.environ["GITHUB_SHA"]
 runner = os.environ["TRACE_RUNNER"]
 assert os.environ["GITHUB_REPOSITORY"]=="Views2k/Wisp" and os.environ["GITHUB_REF_NAME"]=="investigate/installer-upgrade-228-dec07"
-assert re.fullmatch(r"(?:install-only|app-only)-[12]",runner)
+assert re.fullmatch(r"(?:temp|default)-[12]",runner)
 assert re.fullmatch("[a-f0-9]{40}",commit)
 url = "https://api.github.com/repos/Views2k/Wisp/statuses/"+commit
 context = "installer-trace/"+os.environ["GITHUB_RUN_ID"]+"/"+runner
