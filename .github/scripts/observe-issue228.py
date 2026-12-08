@@ -12,7 +12,7 @@ token = os.environ.pop("TRACE_TOKEN")
 commit = os.environ["GITHUB_SHA"]
 runner = os.environ["TRACE_RUNNER"]
 assert os.environ["GITHUB_REPOSITORY"]=="Views2k/Wisp" and os.environ["GITHUB_REF_NAME"]=="investigate/installer-upgrade-228-dec07"
-assert re.fullmatch(r"(?:temp|default)-[12]",runner)
+assert re.fullmatch(r"(?:graceful|forced)-[12]",runner)
 assert re.fullmatch("[a-f0-9]{40}",commit)
 url = "https://api.github.com/repos/Views2k/Wisp/statuses/"+commit
 context = "installer-trace/"+os.environ["GITHUB_RUN_ID"]+"/"+runner
@@ -29,6 +29,7 @@ native = {"restart-manager-registering-files","restart-manager-resources-ready",
 def safe(label):
     if re.fullmatch(r"probe [1-8] (?:begin|end)",label): return True
     if label in {"second fresh","second upgrade","second end"}: return True
+    if label in {"restarted graceful close","restarted graceful exit","restarted forced close","restarted forced exit"}: return True
     if label in labels: return True
     pieces=label.split("|")
     return len(pieces)==2 and pieces[0] in sub and (pieces[1] in state or pieces[1].removeprefix("native stage observed: ") in native)
@@ -53,6 +54,9 @@ while time.monotonic()<deadline:
                     fields=b.decode("ascii",errors="ignore").strip().split("\t",1)
                     if len(fields)==2 and re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{3}",fields[0]) and safe(fields[1]):
                         last=fields[0]+" "+fields[1]
+                        if fields[1] in {"restarted graceful close","restarted graceful exit","restarted forced close","restarted forced exit","Manual reinstall canary|started"}:
+                            try: post(last)
+                            except (OSError,RuntimeError): pass
                         if fields[1] in {"fresh setup","upgrade setup","second fresh","second upgrade"}:
                             phase={"fresh setup":"F1","upgrade setup":"U1","second fresh":"F2","second upgrade":"U2"}[fields[1]]
                 offset+=len(complete[0])+1

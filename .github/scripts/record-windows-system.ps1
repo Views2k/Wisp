@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REF_NAME -cne 'investigate/installer-upgrade-228-dec07' -or $env:TRACE_RUNNER -notmatch '^temp-[12]$') { throw 'Isolated Windows 11 workflow required.' }
+if ($env:GITHUB_ACTIONS -cne 'true' -or $env:GITHUB_REF_NAME -cne 'investigate/installer-upgrade-228-dec07' -or $env:TRACE_RUNNER -notmatch '^(?:graceful|forced)-[12]$') { throw 'Isolated Windows 11 workflow required.' }
 $token=$env:TRACE_TOKEN
 Remove-Item Env:TRACE_TOKEN
 $dest=Join-Path $env:GITHUB_WORKSPACE 'outputs/installer-lifecycle'

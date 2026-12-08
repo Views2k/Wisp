@@ -1,20 +1,21 @@
-name: Windows 11 installer system trace
+name: Windows 11 upgraded application close comparison
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
   upgrade:
     if: github.repository == 'Views2k/Wisp' && github.actor == github.repository_owner && github.ref_name == 'investigate/installer-upgrade-228-dec07'
-    name: Windows 11 ${{ matrix.location }}-${{ matrix.sample }}
+    name: Windows 11 ${{ matrix.closing }}-${{ matrix.sample }}
     strategy:
       fail-fast: false
       matrix:
-        location: [temp]
+        closing: [graceful, forced]
         sample: [1, 2]
     runs-on: windows-11-arm
     timeout-minutes: 10
     env:
-      WISP_PATH_CONTROL: ${{ matrix.location }}
+      WISP_PATH_CONTROL: temp
+      WISP_SHUTDOWN_CONTROL: ${{ matrix.closing }}
     permissions:
       contents: read
       actions: read
@@ -77,7 +78,7 @@ jobs:
         shell: pwsh
         env:
           TRACE_TOKEN: ${{ github.token }}
-          TRACE_RUNNER: ${{ matrix.location }}-${{ matrix.sample }}
+          TRACE_RUNNER: ${{ matrix.closing }}-${{ matrix.sample }}
         run: |
           Start-Process -FilePath (Get-Command pwsh.exe).Source -ArgumentList '-NoProfile','-NonInteractive','-File','.github/scripts/record-windows-system.ps1' -WindowStyle Hidden
           $deadline=[DateTime]::UtcNow.AddSeconds(20)
@@ -95,13 +96,6 @@ jobs:
           $limit=[DateTime]::UtcNow.AddSeconds(20)
           while (!(Test-Path outputs/installer-lifecycle/recorder-ready) -and [DateTime]::UtcNow -lt $limit) { Start-Sleep -Milliseconds 200 }
           if (!(Test-Path outputs/installer-lifecycle/recorder-ready)) { throw 'Checkpoint recorder did not start.' }
-      - name: Test fresh install and manual recovery
-        shell: pwsh
-        timeout-minutes: 5
-        run: |
-          . ./.github/scripts/Issue228Trace.ps1
-          Write-FreezeTrace 'fresh setup'
-          ./.github/scripts/Invoke-InstallerLifecycleCanary.ps1 -InstallerPath (Resolve-Path outputs/Wisp-Setup-2.7.8.exe).Path -ExpectedVersion '2.7.8'
       - name: Test published 2.7.7 upgrade, restart, preservation and uninstall
         shell: pwsh
         timeout-minutes: 5
@@ -117,7 +111,7 @@ jobs:
         shell: pwsh
         env:
           RESULT: ${{ job.status }}
-          TRACE_RUNNER: ${{ matrix.location }}-${{ matrix.sample }}
+          TRACE_RUNNER: ${{ matrix.closing }}-${{ matrix.sample }}
         run: |
           $done=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,"Local\WispInstallerHeartbeat-$env:GITHUB_RUN_ID-$env:TRACE_RUNNER")
           [void]$done.Set()
@@ -131,7 +125,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: windows-11-stages-${{ matrix.location }}-${{ matrix.sample }}
+          name: windows-11-stages-${{ matrix.closing }}-${{ matrix.sample }}
           path: outputs/installer-lifecycle/*.log
           if-no-files-found: error
           retention-days: 7

@@ -11,7 +11,7 @@ run=os.environ["GITHUB_RUN_ID"]
 lane=os.environ["TRACE_RUNNER"]
 sha=os.environ["GITHUB_SHA"]
 assert os.environ["GITHUB_REPOSITORY"]=="Views2k/Wisp" and os.environ["GITHUB_REF_NAME"]=="investigate/installer-upgrade-228-dec07"
-assert re.fullmatch(r"(?:temp|default)-[12]",lane) and run.isdigit() and re.fullmatch(r"[0-9a-f]{40}",sha)
+assert re.fullmatch(r"(?:graceful|forced)-[12]",lane) and run.isdigit() and re.fullmatch(r"[0-9a-f]{40}",sha)
 token=os.environ.pop("TRACE_TOKEN")
 win=ctypes.WinDLL("kernel32",use_last_error=True)
 win.CreateEventW.argtypes=[ctypes.c_void_p,wintypes.BOOL,wintypes.BOOL,wintypes.LPCWSTR]

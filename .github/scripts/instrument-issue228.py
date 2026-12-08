@@ -49,6 +49,21 @@ s=s.replace(key,"""if ($env:WISP_PATH_CONTROL -eq 'default') {
 key='    $freshLog = Join-Path'
 assert s.count(key)==1
 s=s.replace(key,"    if ($env:WISP_PATH_CONTROL -eq 'default') { $installArguments = @($installArguments | Where-Object { $_ -notlike '/DIR=*' }) }\n"+key)
+key="""                    $application.Kill($true)
+                    if (-not $application.WaitForExit(10000)) { throw 'The upgraded canary application did not stop.' }"""
+assert s.count(key)==1
+s=s.replace(key,"""                    if ($env:WISP_SHUTDOWN_CONTROL -eq 'graceful') {
+                        Write-FreezeTrace 'restarted graceful close'
+                        if (-not $application.CloseMainWindow() -or -not $application.WaitForExit(15000) -or $application.ExitCode -ne 0) {
+                            throw 'The restarted application did not close normally.'
+                        }
+                        Write-FreezeTrace 'restarted graceful exit'
+                    } elseif ($env:WISP_SHUTDOWN_CONTROL -eq 'forced') {
+                        Write-FreezeTrace 'restarted forced close'
+                        $application.Kill($true)
+                        if (-not $application.WaitForExit(10000)) { throw 'The upgraded canary application did not stop.' }
+                        Write-FreezeTrace 'restarted forced exit'
+                    } else { throw 'Unknown Windows shutdown control.' }""")
 worker.write_text(s,encoding="utf-8")
 s=enable(sup.read_text())
 for key,stage in [
