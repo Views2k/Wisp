@@ -12,7 +12,7 @@ token = os.environ.pop("TRACE_TOKEN")
 commit = os.environ["GITHUB_SHA"]
 runner = os.environ["TRACE_RUNNER"]
 assert os.environ["GITHUB_REPOSITORY"]=="Views2k/Wisp" and os.environ["GITHUB_REF_NAME"]=="investigate/installer-upgrade-228-dec07"
-assert re.fullmatch(r"(?:default|software)-[123]",runner)
+assert re.fullmatch(r"(?:fresh-first|upgrade-only)-[123]",runner)
 assert re.fullmatch("[a-f0-9]{40}",commit)
 url = "https://api.github.com/repos/Views2k/Wisp/statuses/"+commit
 context = "installer-trace/"+os.environ["GITHUB_RUN_ID"]+"/"+runner
@@ -64,8 +64,11 @@ while time.monotonic()<deadline:
         if events[1]:
             for b in events[0].splitlines():
                 val=b.decode("ascii",errors="ignore").strip()
-                if re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{3} (?:app|helper|setup|setup-tmp|uninstaller|runner) (?:start|end)",val):
+                if re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{3} (?:app|helper|setup|setup-tmp|uninstaller|(?:own|other)-(?:worker|listener)) (?:start|end)(?: 0x[0-9a-fA-F]{1,8})?",val):
                     event=val
+                    if " own-" in val:
+                        try: post("CI ancestor " + val)
+                        except (OSError,RuntimeError): pass
             event_offset+=len(events[0])+1
     except OSError:
         pass
