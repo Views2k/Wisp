@@ -34,6 +34,7 @@ try {
                 '^Wisp-Setup-[0-9.]+\.exe$' { 'setup'; break }
                 '^Wisp-Setup-[0-9.]+\.tmp$' { 'setup-tmp'; break }
                 '^unins[0-9]+\.(exe|tmp)$' { 'uninstaller'; break }
+                '^(WerFault|WerFaultSecure|wermgr|vsjitdebugger)\.exe$' { 'windows-error-report'; break }
                 '^Runner\.(Worker|Listener)\.exe$' {
                     if (!$start) {
                         $idText = ($xml.Event.EventData.Data | Where-Object { $_.Name -ceq 'ProcessId' } | Select-Object -First 1).InnerText
@@ -47,7 +48,7 @@ try {
                 $action = if ($start) { 'start' } else { 'end' }
                 $stamp = $record.TimeCreated.ToUniversalTime().ToString('HH:mm:ss.fff')
                 $status=''
-                if (!$start -and $label -match '^(own|other)-(worker|listener)$') {
+                if (!$start -and ($label -match '^(own|other)-(worker|listener)$' -or $label -in @('app','helper','setup','setup-tmp'))) {
                     $code=($xml.Event.EventData.Data | Where-Object { $_.Name -ceq 'Status' } | Select-Object -First 1).InnerText
                     if ($code -match '^0x[0-9a-f]{1,8}$') { $status=' '+$code }
                 }

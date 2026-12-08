@@ -38,7 +38,35 @@ after='''    Write-FreezeTrace 'ready signalled'
     Write-FreezeTrace 'returned parent exit'
     if (-not $finished -or $Parent.ExitCode -ne 0) {'''
 assert s.count(before)==1
-worker.write_text(s.replace(before,after),encoding="utf-8")
+s=s.replace(before,after)
+key="""    Invoke-IsolatedCanaryApplication $canaryApplication {
+        Assert-FirstRunSetupLaunch $canaryApplication
+    }"""
+assert s.count(key)==1
+s=s.replace(key,"""    if ($env:WISP_COMPONENT_CONTROL -eq 'app-only') {
+        foreach ($n in 1..6) {
+            Write-FreezeTrace "probe $n begin"
+            Invoke-IsolatedCanaryApplication $canaryApplication { Assert-FirstRunSetupLaunch $canaryApplication }
+            Write-FreezeTrace "probe $n end"
+        }
+    } elseif ($env:WISP_COMPONENT_CONTROL -ne 'install-only') {
+        throw 'Unknown diagnostic component.'
+    }
+""")
+key="""    if ($BaselineInstallerPath) {
+        Invoke-IsolatedCanaryApplication $canaryApplication {"""
+assert s.count(key)==1
+s=s.replace(key,"""    if ($env:WISP_COMPONENT_CONTROL -eq 'install-only') {
+        foreach ($n in 1..6) {
+            Write-FreezeTrace "probe $n begin"
+            Invoke-CheckedProcess $installer ($installArguments + @('/WISPUPDATE', "/LOG=`"$updateLog`"", '/LOGCLOSEAPPLICATIONS')) 'In-place update canary' $updateLog
+            Assert-RegisteredInstallation
+            Assert-InstalledExecutable $canaryApplication 'Wisp'
+            Write-FreezeTrace "probe $n end"
+        }
+    } elseif ($BaselineInstallerPath) {
+        Invoke-IsolatedCanaryApplication $canaryApplication {""")
+worker.write_text(s,encoding="utf-8")
 s=enable(sup.read_text())
 for key,stage in [
 ("Add-Type -Path (Join-Path $PSScriptRoot 'InstallerLifecycleJob.cs')","load job code"),
