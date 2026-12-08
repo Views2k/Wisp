@@ -267,9 +267,15 @@ class InstallerLifecycleDiagnosticsTests(unittest.TestCase):
 
     def test_network_probe_runs_before_the_expensive_build(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        probe = workflow.index("run: ./.github/scripts/Test-InstallerNetworkIsolation.ps1")
-        build = workflow.index("run: ./installer/Build-Installer.ps1")
-        self.assertLess(probe, build)
+        plan = workflow.split("\n  validation-plan:\n", 1)[1].split("\n  test:\n", 1)[0]
+        build = workflow.split("\n  test:\n", 1)[1].split("\n  package-review:\n", 1)[0]
+        installer = workflow.split("\n  package-review:\n", 1)[1].split("\n  publish-release:\n", 1)[0]
+        self.assertIn("runs-on: windows-11-arm", plan)
+        self.assertIn("if: steps.plan.outputs.mode == 'full'", plan)
+        self.assertIn("run: ./.github/scripts/Test-InstallerNetworkIsolation.ps1", plan)
+        self.assertIn("needs: validation-plan", build)
+        self.assertIn("run: ./installer/Build-Installer.ps1", build)
+        self.assertIn("'ubuntu-latest' || 'windows-11-arm'", installer)
 
     def test_pinned_native_stages_and_known_wisp_names(self):
         self.write_log([
