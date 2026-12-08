@@ -12,7 +12,7 @@ token = os.environ.pop("TRACE_TOKEN")
 commit = os.environ["GITHUB_SHA"]
 runner = os.environ["TRACE_RUNNER"]
 assert os.environ["GITHUB_REPOSITORY"]=="Views2k/Wisp" and os.environ["GITHUB_REF_NAME"]=="investigate/installer-upgrade-228-dec07"
-assert runner in {"windows-latest","windows-2022"}
+assert re.fullmatch(r"windows-(?:latest|2022)-[12]",runner)
 assert re.fullmatch("[a-f0-9]{40}",commit)
 url = "https://api.github.com/repos/Views2k/Wisp/statuses/"+commit
 context = "installer-trace/"+os.environ["GITHUB_RUN_ID"]+"/"+runner
@@ -27,6 +27,7 @@ sub = {"Fresh installer canary","First-run Wisp Setup","In-place update canary",
 state = {"started","launch returned","before process wait","completed","window detected","close requested","parent launch started","parent launch returned","parent window detected","digest check started","digest rejected","handoff started","parent exited","application restarted"}
 native = {"restart-manager-registering-files","restart-manager-resources-ready","restart-manager-query-started","restart-manager-query-completed","restart-manager-query-failed","restart-manager-no-applications","restart-manager-application-wisp","restart-manager-application-wisp-updater","restart-manager-application-found","installation-started","installation-succeeded","setup-deinitializing"}
 def safe(label):
+    if label in {"second fresh","second upgrade","second end"}: return True
     if label in labels: return True
     pieces=label.split("|")
     return len(pieces)==2 and pieces[0] in sub and (pieces[1] in state or pieces[1].removeprefix("native stage observed: ") in native)
@@ -35,6 +36,9 @@ post("starting stage recorder")
 last="boot"
 sent=time.monotonic()
 offset=0
+event_offset=0
+event=""
+phase=""
 deadline=sent+9*60
 while time.monotonic()<deadline:
     path=root/"trace.log"
@@ -48,15 +52,29 @@ while time.monotonic()<deadline:
                     fields=b.decode("ascii",errors="ignore").strip().split("\t",1)
                     if len(fields)==2 and re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{3}",fields[0]) and safe(fields[1]):
                         last=fields[0]+" "+fields[1]
+                        if fields[1] in {"fresh setup","upgrade setup","second fresh","second upgrade"}:
+                            phase={"fresh setup":"F1","upgrade setup":"U1","second fresh":"F2","second upgrade":"U2"}[fields[1]]
                 offset+=len(complete[0])+1
         except OSError:
             pass
     now=time.monotonic()
-    if (last != globals().get("previous") and now-sent>=0.25) or now-sent>=12:
-        terminal=last.endswith(" all complete") or last.endswith(" job failed")
+    try:
+        with (root/"events.log").open("rb") as f:
+            f.seek(event_offset); events=f.read(32768).rpartition(b"\n")
+        if events[1]:
+            for b in events[0].splitlines():
+                val=b.decode("ascii",errors="ignore").strip()
+                if re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{3} (?:app|helper|setup|setup-tmp|uninstaller|runner) (?:start|end)",val):
+                    event=val
+            event_offset+=len(events[0])+1
+    except OSError:
+        pass
+    message=(phase+" "+last+"; "+event).strip()
+    terminal=last.endswith(" all complete") or last.endswith(" job failed")
+    if (message != globals().get("previous") and (terminal or now-sent>=4.5)) or now-sent>=12:
         try:
-            post(last,"success" if last.endswith(" all complete") else "failure" if terminal else "pending")
-            sent=now; previous=last
+            post(message,"success" if last.endswith(" all complete") else "failure" if terminal else "pending")
+            sent=now; previous=message
             if terminal: (root/"recorder-finished").touch(); break
         except (OSError,RuntimeError):
             time.sleep(1)
