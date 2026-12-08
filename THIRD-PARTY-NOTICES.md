@@ -51,7 +51,7 @@ own lap tracking and native HUD.
 
 ## Lossless clip thumbnails: LibVLCSharp and LibVLC
 
-Wisp's lossless clip thumbnail decoder uses LibVLCSharp 3.10.1 and the x64 subset of
+Wisp's lossless clip thumbnail decoder uses LibVLCSharp 3.10.2 and the x64 subset of
 VideoLAN.LibVLC.Windows 3.0.24. These libraries are copyright their respective
 VideoLAN and LibVLCSharp contributors and are distributed under the GNU Lesser
 General Public License, version 2.1 or later. Wisp claims no ownership of them.

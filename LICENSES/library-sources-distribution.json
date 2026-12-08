@@ -3,9 +3,9 @@
   "version": "2.7.8",
   "archive": {
     "filename": "Wisp-2.7.8-library-sources.zip",
-    "sourceVersion": "2.6.8",
-    "url": "https://github.com/Views2k/Wisp/releases/download/library-sources-2.6.8/Wisp-2.6.8-library-sources.zip",
-    "bytes": 879043478,
-    "sha256": "6ee69a19f4b28c198c79f5f48b11a639bd7d6372b36f333c3ee4873aaf6d5ccc"
+    "sourceVersion": "2.7.8",
+    "url": "https://github.com/Views2k/Wisp/releases/download/library-sources-2.7.8/Wisp-2.7.8-library-sources.zip",
+    "bytes": 879043352,
+    "sha256": "6c5c0eaa688016a065c80310e1b0a4ee231a3233f054bc78591f37c0e3725c9b"
   }
 }

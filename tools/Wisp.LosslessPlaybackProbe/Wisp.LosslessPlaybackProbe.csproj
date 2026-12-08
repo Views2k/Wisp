@@ -17,7 +17,7 @@
     <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="LibVLCSharp" Version="[3.10.1]" />
+    <PackageReference Include="LibVLCSharp" Version="[3.10.2]" />
     <PackageReference Include="VideoLAN.LibVLC.Windows" Version="[3.0.24]" />
     <VlcWindowsX64IncludeFiles Include="libvlc.dll;libvlccore.dll;plugins\%2A%2A" />
   </ItemGroup>
