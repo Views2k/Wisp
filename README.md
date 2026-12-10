@@ -23,33 +23,7 @@ Wisp 2.7 is a reliability update. Clips keep recording when the graphics card is
 
 Wisp 2.7.8 restores Tune readings on the current Xbox app build of Forza Horizon 6 and fixes HUD, Clips and update errors reported from 2.7.7. See the [2.7.8 release notes](docs/releases/Wisp-2.7.8-release-notes.md).
 
-### Wisp 2.7.7
-
-Wisp 2.7.7 adds falling snow to the dashboard and checks Drift Zone scoring curves on newer Forza Horizon 6 builds. See the [2.7.7 release notes](docs/releases/Wisp-2.7.7-release-notes.md).
-
-### Wisp 2.7.6
-
-Wisp 2.7.6 restores Drift Zone angle-bonus guidance on the current Forza build and lets HUD gauges sit against any edge of the screen. See the [2.7.6 release notes](docs/releases/Wisp-2.7.6-release-notes.md).
-
-### Wisp 2.7.5
-
-Wisp 2.7.5 improves automatic update retries, recognizes completed clip requests during recorder shutdown, and adds sleep and lock context to session diagnostics. See the [2.7.5 release notes](docs/releases/Wisp-2.7.5-release-notes.md).
-
-### Wisp 2.7.4
-
-Wisp 2.7.4 reads Forza's own speedometer again on the November 5 Forza build, names the step of a failed tune read, and stops reporting normal shutdowns, slow setup tests and an offline launch as problems.
-
-### Wisp 2.7.3
-
-Wisp 2.7.3 shows a completed update as installed and makes tune read and crash reports more precise. See the [2.7.3 release notes](docs/releases/Wisp-2.7.3-release-notes.md).
-
-### Wisp 2.7.2
-
-Wisp 2.7.2 ships every fix from the 2.7.1 audits: HUD layouts return to the right monitor, a clip that is already saving finishes when Forza or Wisp closes, recording waits for a library save, saved tunes stay readable across reader versions, and updates and diagnostics report what happened. See the [2.7.2 release notes](docs/releases/Wisp-2.7.2-release-notes.md).
-
-### Wisp 2.7.1
-
-Wisp 2.7.1 runs on .NET 10. A gauge image or display driver failure no longer ends Wisp, the setup wizard keeps listening for Data Out, Wisp falls back to the next free UDP port when another app holds its port, and an update that keeps failing stops retrying and points at the full installer. See the [2.7.1 release notes](docs/releases/Wisp-2.7.1-release-notes.md).
+[Earlier releases](CHANGELOG.md)
 
 ### Clips
 
