@@ -211,7 +211,15 @@ helper against the candidate. It first requires rejection of an incorrect digest
 while Wisp remains open, then closes Wisp only after the helper signals a verified
 handoff. It verifies upgrade, application restart,
 completed setup, saved settings and user-file preservation. It also repeats the
-manual reinstall and uninstall checks on the upgraded installation. Both scenarios
+manual reinstall and uninstall checks on the upgraded installation.
+
+The worker verifies that the setup window, the published app and the restarted
+app each stay open and responsive for 15 seconds. Closing at first paint can
+leave the executable in use when the next installer replaces it. After setup
+and again after the restarted app exits, the worker checks for exclusive
+read/write access without modifying the file. It waits up to ten seconds for
+a sharing violation to clear. Other file errors fail immediately.
+The stage log records the window checks and file release times. Both scenarios
 retain their stage logs and run with the installed application's outbound access blocked.
 The supervisor keeps the worker console hidden and drains both output streams
 concurrently. Public diagnostics come from the sanitized stage log.
