@@ -26,7 +26,7 @@ try {
         'Write-InstallerLogStages', 'Wait-InstallerProcessExit', 'Invoke-CheckedProcess',
         'New-InstallerProcess', 'Assert-FirstRunSetupLaunch', 'Invoke-IsolatedCanaryApplication',
         'Complete-CanaryParentHandoff', 'Wait-CanaryMainWindow', 'Assert-CanarySavedSettings',
-        'Write-InstallerLifecycleFailure')
+        'Write-InstallerLifecycleFailure', 'Wait-CanaryExecutableRelease', 'Assert-CanaryWindowStable')
     $functions = @($ast.FindAll({ param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -cin $names
@@ -196,6 +196,94 @@ class InstallerLifecycleDiagnosticsTests(unittest.TestCase):
         self.assertIn("Invoke-IsolatedCanaryApplication $canaryApplication {\n"
                       "            Invoke-PublishedUpgrade $installer $canaryApplication $initialVersion\n"
                       "        }", source)
+
+    def test_window_must_remain_responsive_and_keep_its_identity(self):
+        result = json.loads(self.evaluate(r"""
+            @(foreach ($scenario in 'stable','closed','missing','replaced','renamed','hung') {
+                $app = [pscustomobject]@{ MainWindowHandle = [IntPtr]1; MainWindowTitle = 'Wisp'
+                    Responding = $true; HasExited = $false; Samples = 0; Scenario = $scenario }
+                $app | Add-Member ScriptMethod WaitForExit {
+                    param($milliseconds)
+                    $this.Samples++
+                    return ($this.Scenario -eq 'closed' -and $this.Samples -eq 3)
+                }
+                $app | Add-Member ScriptMethod Refresh {
+                    if ($this.Samples -eq 3) {
+                        switch ($this.Scenario) {
+                            'missing'  { $this.MainWindowHandle = [IntPtr]::Zero }
+                            'replaced' { $this.MainWindowHandle = [IntPtr]2 }
+                            'renamed'  { $this.MainWindowTitle = 'Wisp Setup' }
+                            'hung'     { $this.Responding = $false }
+                        }
+                    }
+                }
+                $passed = $true
+                try { Assert-CanaryWindowStable $app } catch { $passed = $false }
+                @{ passed = $passed; samples = $app.Samples }
+            }) | ConvertTo-Json -Compress
+        """))
+        self.assertEqual(result[0], {"passed": True, "samples": 15})
+        self.assertEqual(result[1:], [{"passed": False, "samples": 3}] * 5)
+
+    def test_image_check_releases_its_handle_without_changing_the_file(self):
+        output = self.evaluate(r"""
+            [IO.File]::WriteAllText($log, 'original')
+            function Start-Sleep { throw 'An available file should not wait.' }
+            Wait-CanaryExecutableRelease $log
+            [IO.File]::Open($log, 'Open', 'ReadWrite', 'None').Dispose()
+            [IO.File]::ReadAllText($log)
+        """)
+        self.assertNotIn("Wisp executable release started", output)
+        self.assertEqual(output.splitlines()[-1], "original")
+
+    def test_reinstall_waits_until_a_real_sharing_violation_clears(self):
+        output = self.evaluate(r"""
+            [IO.File]::WriteAllText($log, 'original')
+            $hold = [IO.File]::Open($log, 'Open', 'Read', 'Read')
+            $script:polls = 0
+            function Start-Sleep {
+                param($Milliseconds)
+                $script:polls++
+                if ($script:polls -eq 2) { $hold.Dispose() }
+                if ($script:polls -gt 2) { throw 'Did not resume on release.' }
+            }
+            try { Wait-CanaryExecutableRelease $log }
+            finally { $hold.Dispose() }
+            $next = Join-Path $FixtureDirectory 'replacement'
+            [IO.File]::WriteAllText($next, 'updated')
+            [IO.File]::Move($next, $log, $true)
+            "$script:polls $([IO.File]::ReadAllText($log))"
+        """)
+        self.assertEqual(output.count("Wisp executable release started"), 1)
+        self.assertEqual(output.count("Wisp executable release completed"), 1)
+        self.assertEqual(output.splitlines()[-1], "2 updated")
+
+    def test_persistent_lock_fails_before_reinstall(self):
+        output = self.evaluate(r"""
+            [IO.File]::WriteAllText($log, 'original')
+            $hold = [IO.File]::Open($log, 'Open', 'Read', 'Read')
+            try {
+                Wait-CanaryExecutableRelease $log -TimeoutSeconds 1
+                throw 'Continued to installer with a locked executable.'
+            }
+            catch {
+                if ($_.Exception.Message -notlike 'Windows still has*') { throw }
+            }
+            finally { $hold.Dispose() }
+            [IO.File]::ReadAllText($log)
+        """)
+        self.assertIn("Wisp executable release started", output)
+        self.assertNotIn("Wisp executable release completed", output)
+        self.assertEqual(output.splitlines()[-1], "original")
+
+    def test_missing_image_fails_immediately_without_creating_it(self):
+        output = self.evaluate(r"""
+            function Start-Sleep { throw 'Unexpected retry.' }
+            try { Wait-CanaryExecutableRelease $log }
+            catch [IO.FileNotFoundException] { Write-Output 'missing' }
+            if (Test-Path -LiteralPath $log) { throw 'Created a missing file.' }
+        """)
+        self.assertEqual(output.strip(), "missing")
 
     def test_parent_closes_only_after_the_helper_is_ready(self):
         result = json.loads(self.evaluate(r"""
@@ -495,13 +583,14 @@ class InstallerLifecycleDiagnosticsTests(unittest.TestCase):
         output = self.evaluate(r"""
             $script:fake = [pscustomobject]@{ Disposed = $false; HasExited = $false;
                 ExitCode = 0; MainWindowHandle = [IntPtr]1; MainWindowTitle = 'Wisp Setup';
-                Closed = $false; Waits = @() }
+                Closed = $false; Responding = $true; Waits = @() }
             $script:fake | Add-Member ScriptMethod Start { return $true }
             $script:fake | Add-Member ScriptMethod Refresh { }
             $script:fake | Add-Member ScriptMethod CloseMainWindow { $this.Closed = $true; return $true }
             $script:fake | Add-Member ScriptMethod WaitForExit {
                 param([int]$Milliseconds)
                 $this.Waits += $Milliseconds
+                if (-not $this.Closed) { return $false }
                 $this.HasExited = $true
                 return $true
             }
@@ -514,7 +603,7 @@ class InstallerLifecycleDiagnosticsTests(unittest.TestCase):
         self.assertIn("First-run Wisp Setup window detected.", output)
         self.assertIn("First-run Wisp Setup completed.", output)
         self.assertEqual(json.loads(output.splitlines()[-1]), {
-            "disposed": True, "closed": True, "waits": [10000]})
+            "disposed": True, "closed": True, "waits": [1000] * 15 + [10000]})
 
     def test_stage_file_contains_only_fixed_markers(self):
         output = self.evaluate(r"""

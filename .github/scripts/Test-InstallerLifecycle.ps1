@@ -386,6 +386,24 @@ function Invoke-IsolatedCanaryApplication {
     }
 }
 
+function Assert-CanaryWindowStable {
+    param($Process)
+
+    # A window can appear while startup is still in progress. Exercise the same
+    # window through the startup interval before closing it or handing it off.
+    $handle = $Process.MainWindowHandle
+    $title = $Process.MainWindowTitle
+    if ($handle -eq [IntPtr]::Zero) { throw 'The canary window disappeared during startup.' }
+    for ($second = 0; $second -lt 15; $second++) {
+        if ($Process.WaitForExit(1000)) { throw 'Wisp exited during the startup check.' }
+        $Process.Refresh()
+        if ($Process.HasExited -or $Process.MainWindowHandle -ne $handle -or
+            $Process.MainWindowTitle -cne $title -or -not $Process.Responding) {
+            throw 'The canary window did not stay open and responsive during startup.'
+        }
+    }
+}
+
 function Assert-FirstRunSetupLaunch {
     param([string]$ApplicationPath)
 
@@ -417,6 +435,8 @@ function Assert-FirstRunSetupLaunch {
         }
 
         Write-InstallerLifecycleMarker 'First-run Wisp Setup' 'window detected' $operationTimer
+        Assert-CanaryWindowStable $process
+        Write-InstallerLifecycleMarker 'First-run Wisp Setup' 'window stable' $operationTimer
         if (-not $process.CloseMainWindow()) {
             throw 'The Wisp Setup window did not accept a bounded close request.'
         }
@@ -438,6 +458,34 @@ function Assert-FirstRunSetupLaunch {
         }
         $process.Dispose()
     }
+}
+
+function Wait-CanaryExecutableRelease {
+    param([string]$ApplicationPath, [ValidateRange(1, 10)][int]$TimeoutSeconds = 10)
+
+    # On Windows 11 the first launch can leave Wisp.exe in use after the process
+    # exits. Probe the existing file without changing it or starting Setup again.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $waiting = $false
+    while ($timer.ElapsedMilliseconds -lt $TimeoutSeconds * 1000) {
+        try {
+            [IO.File]::Open($ApplicationPath, [IO.FileMode]::Open,
+                [IO.FileAccess]::ReadWrite, [IO.FileShare]::None).Dispose()
+            Write-InstallerLifecycleMarker 'Wisp executable release' 'completed' $timer
+            return
+        }
+        catch [IO.IOException] {
+            # Only ERROR_SHARING_VIOLATION is transient in this check.
+            if ($_.Exception.GetBaseException().HResult -ne 0x80070020) { throw }
+            if (-not $waiting) {
+                Write-InstallerLifecycleMarker 'Wisp executable release' 'started' $timer
+                $waiting = $true
+            }
+            $remaining = $TimeoutSeconds * 1000 - $timer.ElapsedMilliseconds
+            if ($remaining -gt 0) { Start-Sleep -Milliseconds ([Math]::Min(100, $remaining)) }
+        }
+    }
+    throw 'Windows still has the installed Wisp executable open after process exit.'
 }
 
 function Assert-CanarySavedSettings {
@@ -514,6 +562,8 @@ function Invoke-PublishedUpgrade {
         Write-InstallerLifecycleMarker 'Published upgrade canary' 'parent launch returned' $timer
         Wait-CanaryMainWindow $parent
         Write-InstallerLifecycleMarker 'Published upgrade canary' 'parent window detected' $timer
+        Assert-CanaryWindowStable $parent
+        Write-InstallerLifecycleMarker 'Published upgrade canary' 'parent window stable' $timer
         $request.parentProcessId = $parent.Id
         [IO.File]::WriteAllText($requestPath, ($request | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
         $helper = New-InstallerProcess $stagedHelper @('--apply', "`"$requestPath`"")
@@ -557,6 +607,8 @@ function Invoke-PublishedUpgrade {
                     $application.Refresh()
                     if ($application.Path -eq $ApplicationPath -and $application.MainWindowHandle -ne 0 -and
                         $application.MainWindowTitle.StartsWith('Wisp') -and $application.MainWindowTitle -ne 'Wisp Setup') {
+                        Write-InstallerLifecycleMarker 'Published upgrade canary' 'window detected' $timer
+                        Assert-CanaryWindowStable $application
                         $restarted = $true
                     }
                 }
@@ -663,6 +715,7 @@ try {
     Invoke-IsolatedCanaryApplication $canaryApplication {
         Assert-FirstRunSetupLaunch $canaryApplication
     }
+    Wait-CanaryExecutableRelease $canaryApplication
 
     [System.IO.File]::WriteAllText(
         $settingsPath,
@@ -674,6 +727,7 @@ try {
         Invoke-IsolatedCanaryApplication $canaryApplication {
             Invoke-PublishedUpgrade $installer $canaryApplication $initialVersion
         }
+        Wait-CanaryExecutableRelease $canaryApplication
         Assert-CanarySavedSettings
         $settingsSentinel = [IO.File]::ReadAllText($settingsPath)
     }
