@@ -38,7 +38,9 @@ remain subject to the same review, validation, and merge-approval rules.
   when an intentional interface changes.
 - Keep settings backward-compatible. New settings require defaults,
   normalization, persistence tests, and migration coverage.
-- Update `CHANGELOG.md` for user-visible changes.
+- Update `CHANGELOG.md` for user-visible changes. When preparing a release,
+  replace the version, summary, and release notes link in `README.md`.
+  Keep previous releases in the changelog.
 - Do not commit generated output, local settings, credentials, account data,
   machine-specific paths, game executables, save files, or private telemetry
   captures. The checked-in shader bytecode is an exception: approved shader
