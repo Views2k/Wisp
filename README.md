@@ -13,17 +13,12 @@
   <a href="https://buymeacoffee.com/Views2k">Buy Me a Coffee</a>
 </p>
 
-## Wisp 2.7
+## Wisp 2.7.8
 
-Wisp 2.7 is a reliability update. Clips keep recording when the graphics card is busy, game audio records on more PCs, Wisp stays open when Windows restarts its desktop display, and updates are checked and installed more dependably.
+Wisp reads fitted tunes again on the Xbox app and Microsoft Store editions of Forza Horizon 6.
+[Release notes](docs/releases/Wisp-2.7.8-release-notes.md)
 
-[Clips](#clips) · [Tune](#tune) · [Lap review](#lap-review) · [Live map and lap delta](#live-map-and-lap-delta) · [Install](#install) · [2.7 release notes](docs/releases/Wisp-2.7.0-release-notes.md)
-
-### Wisp 2.7.8
-
-Wisp 2.7.8 restores Tune readings on the current Xbox app build of Forza Horizon 6 and fixes HUD, Clips and update errors reported from 2.7.7. See the [2.7.8 release notes](docs/releases/Wisp-2.7.8-release-notes.md).
-
-[Earlier releases](CHANGELOG.md)
+[Install](#install) · [Gallery](#gallery) · [Clips](#clips) · [Tune](#tune) · [Lap review](#lap-review) · [Live map and lap delta](#live-map-and-lap-delta) · [Gauges](#power-and-torque-gauges) · [Dashboard](#dashboard-and-interface) · [Runs](#record-and-compare-runs) · [Appearance](#appearance)
 
 ### Clips
 
@@ -51,7 +46,7 @@ Browse saved clips by thumbnail and see which are new, viewed or exported. Saved
 
 Search clips by name, date, resolution, frame rate, HDR or lossless. To rename or delete a clip, right-click it, select it and press F2 or Delete, or use the player's buttons. Each name can be used once, and deleting asks first.
 
-![Clips in Wisp 2.6](docs/images/wisp-2.6.5-clips.webp)
+![Wisp Clips library and recording settings](docs/images/wisp-2.6.5-clips.webp)
 
 ### Tune
 
@@ -63,7 +58,7 @@ Open Forza's Tune screen, wait for its performance results, then select **Refres
 
 Current-car reading requires **imperial game units**. Saved setups are local snapshots for viewing and comparison, and can be opened with the game closed. Wisp checks for updated Forza support automatically.
 
-![Tune in Wisp 2.6](docs/images/wisp-2.6.5-tune.webp)
+![Wisp Tune showing a fitted setup](docs/images/wisp-2.6.5-tune.webp)
 
 ### Lap review
 
@@ -82,76 +77,6 @@ Turn on **Save completed laps automatically** to keep laps for later review, gro
 The **live track map** follows your car around the circuit learned from your first full lap. **Lap delta** compares your progress with your session best or previous lap at the same place on the track. Negative means ahead; positive means behind.
 
 Both remain beta features. Enable them in **Appearance → Gauges → Lap delta** and adjust their colors, size and position. Choose Race / Rivals timing, or Time Attack at Legend Island, Hokubu, Soni and Sekibe.
-
-HUD profiles now include driving settings and saved gauge positions. The optional quick tour introduces Clips, Tune, live map, lap delta and lap review.
-
-## Wisp 2.6.1
-
-Fixes for clip recording, playback, exports and Tune reading, clearer error reports, and preparing clips without closing Forza. [Release notes](docs/releases/Wisp-2.6.1-release-notes.md).
-
-## Wisp 2.5.3
-
-A new HUD now starts on Forza's monitor when the game is detected. If your HUD is already saved on the wrong screen, focus Forza once, then use **Reset HUD positions** in Wisp. Saved layouts stay unchanged until you move or reset them. [Release notes](docs/releases/Wisp-2.5.3-release-notes.md).
-
-## Wisp 2.5.2
-
-The HUD keeps working when Forza restarts, telemetry survives oversized packets, and saved runs, reference laps, updates and renderer status behave as shown. [Release notes](docs/releases/Wisp-2.5.2-release-notes.md).
-
-## Wisp 2.5.1
-
-Time Attack attempts now end when Forza ends them, reference laps survive a Wisp restart, and the lap delta panel shows the reference lap's time. The lap overlays redraw only when their content changes, and HUD profiles keep more of your colors. [Release notes](docs/releases/Wisp-2.5.1-release-notes.md).
-
-## Wisp 2.5
-
-Adds **lap delta (beta)**: see how far ahead or behind your session best or previous lap you are, compared at the same place on the track, in races, Rivals and Time Attack. A **live track map (beta)** follows your car around the circuit. Turn both on in Appearance under Lap delta. [Release notes](docs/releases/Wisp-2.5.0-release-notes.md).
-
-## Wisp 2.4.1
-
-Fixes Drift Zone angle-bonus guidance showing **UNVERIFIED BUILD** on Xbox app / Microsoft Store FH6 3.440.853.0 on Windows PC. Clarifies beta shift guidance's supported build in settings. [Release notes](docs/releases/Wisp-2.4.1-release-notes.md).
-
-## Wisp 2.4 performance hotfix
-
-Wisp 2.4 improves analogue needle motion with G-SYNC while Forza has focus. When the main HUD fits on one monitor, it uses a monitor-sized native window. The overlay requests passive composition updates, and needle animation receives telemetry independently of the interface. The update also fixes queued playback, readiness checks, and worker waits, and reuses render command storage and unchanged needle pixels.
-
-[Read the investigation, fixes, troubleshooting and credits](docs/releases/Wisp-2.4.0-release-notes.md). Thanks to [fredemmott for sharing Microsoft's Direct3D-team guidance](https://github.com/OpenKneeboard/OpenKneeboard/issues/677#issuecomment-3250237599) on transparent overlays and variable refresh rate.
-
-### Included from Wisp 2.3.4
-
-Changing the app accent color on another tab no longer crashes Wisp. The dashboard oval returns in the selected color when you switch back. Supplementary gauges stay separate in digital layouts. If an update cannot start, Wisp stays open and shows repair instructions.
-
-**Shift guidance is beta and off by default.** Calibrate each supported combustion car and tune with a rolling full-throttle pull and a confirming upshift. Green, yellow and flashing red stages show the approach to a calibrated RPM target. The beta supports combustion cars on Steam FH6 build **6.440.853.0**. It is not available on the Xbox app / Microsoft Store (Game Pass) edition.
-
-The boost and tire-temperature Appearance preview fixes from 2.3.2 are included.
-
-### Included from Wisp 2.3
-
-**Drift mode** holds the power and torque numbers and needles through brief
-combustion-engine power cuts. The numbers pulse in a color you choose, with a
-**Flash frequency** slider from **0.5 to 3 Hz**. The default is **1.25 Hz**.
-
-Enable it in **Appearance > Gauges > Engine output > More options** and choose
-**Drift cut flash** under **Appearance > Colors**. Drift mode is off by default;
-its settings save with HUD profiles. Recorded telemetry and peak readings keep
-their original values.
-
-[Read the Wisp 2.3.4 hotfix release notes](docs/releases/Wisp-2.3.4-release-notes.md).
-
-The shared native renderer, smaller attached EV gauges, and Appearance preview
-fixes from [Wisp 2.2](docs/releases/Wisp-2.2.0-release-notes.md) are included.
-
-### Gauge sizing from 2.1.1
-
-The four supplementary combustion analogue dials match at 100% and stay aligned when resized.
-Power and torque have separate size sliders, boost and tire sizing works while
-attached, and a **50–200% G-force meter size** control applies across attached,
-detached, and Combined layouts. Previews follow these settings, including saved
-gauge sizes and positions.
-
-Wisp 2.1 introduced the power and torque gauges described below.
-
-[Power & torque](#power-and-torque-gauges) · [Dashboard](#dashboard-and-interface) · [Drift gauge](#drift-angle-guidance) ·
-[Runs](#a-more-useful-runs-workspace) · [Appearance](#make-the-interface-yours) ·
-[Gallery](#gallery) · [Install](#install)
 
 ### Power and torque gauges
 
@@ -176,7 +101,13 @@ Fresh installations start with **Native Analogue** and all gauges enabled, with
 matching sizes for the four supplementary dials. Updates preserve existing
 settings, profiles, tire calibration, and saved runs.
 
-[Read the Wisp 2.1 release notes](docs/releases/Wisp-2.1.0-release-notes.md).
+Enable **Drift mode** under **More options** to hold the power and torque
+readings through brief engine power cuts. Set **Flash frequency** from 0.5 to
+3 Hz and choose **Drift cut flash** in **Appearance > Colors**.
+
+For **Performance shift guidance** (beta), select **Calibrate car / tune** and
+follow the prompts for your car and setup. By default, green means get ready,
+yellow means the shift is approaching, and red flashes at the target RPM.
 
 ## Dashboard and interface
 
@@ -250,6 +181,10 @@ its rim. Fresh installations use the setup wizard's palette; updates retain your
 colors and saved data. Prefer the previous interface? Enable **Use legacy
 interface** in **Appearance > Layout**, then restart Wisp.
 
+Use **G-force meter size** to scale the meter from 50% to 200%. If the HUD
+appears on the wrong monitor, focus Forza, then choose **Reset HUD positions**
+in Wisp. HUD profiles save your gauge positions and driving settings.
+
 Common settings stay visible, with detailed adjustments under **More options**.
 Click the connection status to check game detection, incoming telemetry, and
 HUD visibility. The panel includes help for the current connection state.
@@ -257,13 +192,6 @@ HUD visibility. The panel includes help for the current connection state.
 An optional quick tour introduces Clips, Tune, live map, lap delta and lap
 review. Start from the welcome banner or choose **Replay the quick tour**
 in Release Notes.
-
-[Download the latest Wisp release](https://github.com/Views2k/Wisp/releases/latest) ·
-[2.6.8 release notes](docs/releases/Wisp-2.6.8-release-notes.md) ·
-[Changelog](CHANGELOG.md)
-
-Older interface screenshots retain their original version labels. The gameplay
-gallery also shows the 2.1 gauges.
 
 ## Wheel-indicated speed
 
@@ -312,15 +240,13 @@ for FWD, RWD, or AWD. The result appears in the Windows overlay.
 
 ## Gallery
 
-Actual Wisp captures with custom colors. Click the 2.1 gameplay image to inspect
-the original-resolution HUD. The 2.0 interface captures retain their prerelease
-version labels.
+Click the gameplay image to see the HUD at full resolution.
 
 <table>
   <tr>
     <td colspan="2">
-      <a href="docs/images/wisp-2.1-power-torque-gameplay.webp"><img src="docs/images/wisp-2.1-power-torque-gameplay.webp" alt="Wisp 2.1 in Forza Horizon 6: power and torque dials beside boost and tire temperature, with drift angle guidance at the top of the screen"></a>
-      <br><sub>Wisp 2.1: live power and torque alongside the Native Analogue speedometer and Drift Zone angle gauge.</sub>
+      <a href="docs/images/wisp-2.1-power-torque-gameplay.webp"><img src="docs/images/wisp-2.1-power-torque-gameplay.webp" alt="Wisp power and torque dials beside boost and tire temperature, with drift angle guidance at the top of the screen"></a>
+      <br><sub>Live power and torque alongside the Native Analogue speedometer and Drift Zone angle gauge.</sub>
     </td>
   </tr>
   <tr>
@@ -404,7 +330,7 @@ installer is unsigned, so Windows may show an unfamiliar-publisher warning.
 
 ## Application updates
 
-Starting with 2.6.9, Wisp checks for updates whenever it opens and every 15 minutes
+Wisp checks for updates whenever it opens and every 15 minutes
 while running, including in the tray. It installs the latest stable release and
 restarts automatically after Forza closes and your current recording, export or
 unsaved run is finished. **Extras** shows the update status and lets you check
@@ -500,27 +426,9 @@ To build the self-contained installer:
 
 ## Documentation
 
-- [Wisp 2.6.11 release notes](docs/releases/Wisp-2.6.11-release-notes.md)
-- [Wisp 2.6.10 release notes](docs/releases/Wisp-2.6.10-release-notes.md)
-- [Wisp 2.6.9 release notes](docs/releases/Wisp-2.6.9-release-notes.md)
-- [Wisp 2.6.8 release notes](docs/releases/Wisp-2.6.8-release-notes.md)
-- [Wisp 2.6.7 release notes](docs/releases/Wisp-2.6.7-release-notes.md)
-- [Wisp 2.6.5 release notes](docs/releases/Wisp-2.6.5-release-notes.md)
-- [Wisp 2.6.4 release notes](docs/releases/Wisp-2.6.4-release-notes.md)
-- [Wisp 2.6.3 release notes](docs/releases/Wisp-2.6.3-release-notes.md)
-- [Wisp 2.6.2 release notes](docs/releases/Wisp-2.6.2-release-notes.md)
-- [Wisp 2.6.1 release notes](docs/releases/Wisp-2.6.1-release-notes.md)
-
 - [Boost Gauge](docs/BOOST-GAUGE.md)
 - [Tire Temperature](docs/TIRE-TEMPERATURE.md)
 - [Run files and library archives](docs/run-library-format.md)
-- [Wisp 2.4 release notes](docs/releases/Wisp-2.4.0-release-notes.md)
-- [Wisp 2.3.4 release notes](docs/releases/Wisp-2.3.4-release-notes.md)
-- [Wisp 2.3.2 release notes](docs/releases/Wisp-2.3.2-release-notes.md)
-- [Wisp 2.2 release notes](docs/releases/Wisp-2.2.0-release-notes.md)
-- [Wisp 2.1.1 release notes](docs/releases/Wisp-2.1.1-release-notes.md)
-- [Wisp 2.1 release notes](docs/releases/Wisp-2.1.0-release-notes.md)
-- [Wisp 2.0 release notes](docs/releases/Wisp-2.0.0-release-notes.md)
 - [How Wisp Was Built](docs/HOW-WISP-WAS-BUILT.md)
 - [Wheel-Speed Model](docs/WHEEL-SPEED-MODEL.md)
 - [Compatibility and Update Safety](docs/COMPATIBILITY.md)
