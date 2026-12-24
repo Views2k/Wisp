@@ -151,6 +151,14 @@ internal sealed class DriftZoneCurveCheck : IDisposable
         _run = run ?? StartBackground;
     }
 
+    // Read cached evidence only. A heartbeat must never start a game check.
+    internal bool? Availability(string buildKey) => _store.Find(buildKey)?.Outcome switch
+    {
+        DriftZoneCheckOutcome.Verified => true,
+        DriftZoneCheckOutcome.NotFound => false,
+        _ => null
+    };
+
     // Called by the drift renderer on every frame in Drift Zone mode. It only looks at stored results and
     // may start the background read; it never waits for it.
     internal DriftZoneScoringProfile? Resolve(string? buildKey, DriftZoneScoringProfile? listed, bool driving, bool allowed)

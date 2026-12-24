@@ -44,6 +44,24 @@ public sealed class DriftZoneCurveCheckTests : IDisposable
         },
         run ?? (work => work()));
 
+    [Theory]
+    [InlineData("Verified", true)]
+    [InlineData("NotFound", false)]
+    [InlineData("Unstable", null)]
+    [InlineData("Incomplete", null)]
+    public void HeartbeatUsesOnlyCompletedCurveEvidenceForTheSameBuild(string verdict, bool? expected)
+    {
+        _verdicts.Enqueue(Enum.Parse<DriftZoneCurveVerdict>(verdict));
+        using var check = Create();
+        Assert.Null(check.Availability(Build));
+        Assert.Equal(0, _opens);
+        check.Resolve(Build, null, driving: true, allowed: true);
+        Assert.Equal(expected, check.Availability(Build));
+        Assert.Null(check.Availability(Build + "-other"));
+        Assert.Equal(1, _opens);
+        Assert.Equal(1, _scans);
+    }
+
     [Fact]
     public void AListedBuildHasTheCurveAtOnceAndIsReadOnceInTheBackground()
     {

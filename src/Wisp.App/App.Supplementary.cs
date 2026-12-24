@@ -283,10 +283,13 @@ public partial class App
         if (audienceChanged) NotifySupplementaryContentChanged();
         SetFeatureControlContext(currentIdentity.Verification.Inspection == "complete" ? currentIdentity.GameBuild : null,
             environment?.Adapters.Where(a => !a.Software).Select(a => a.VendorId));
-        EnqueueSupplementary(client, "heartbeat", "app", connection, "ready", sessionSummary: SupplementarySessionRecorder.Current.Snapshot(),
+        var tune = _controller?.PendingTuneObservation;
+        var features = _controller?.ObserveBuildFeatures(currentIdentity, latest, now, tune);
+        var queued = EnqueueSupplementary(client, "heartbeat", "app", connection, "ready", sessionSummary: SupplementarySessionRecorder.Current.Snapshot(),
             activitySummary: SupplementaryActivityRecorder.Current.Snapshot(), environment: environment, foregroundState: foreground, incident: connectionIncident,
             platform: currentIdentity.Platform, gameBuild: currentIdentity.GameBuild, historical: true,
-            gameVerification: currentIdentity.Verification, updateStatus: ApplicationUpdateTelemetry.Current);
+            gameVerification: currentIdentity.Verification, updateStatus: ApplicationUpdateTelemetry.Current, buildFeatures: features);
+        if (queued && features?.TuneRead is not null && tune is not null) _controller?.AcknowledgeTune(tune);
         if (!_supplementaryGameDetected && freshSnapshot && latest!.NativeStatus is NativeAssistProviderStatus.Ready or NativeAssistProviderStatus.UnsupportedBuild or NativeAssistProviderStatus.AccessDenied)
             _supplementaryGameDetected = EnqueueSupplementary(client, "startup", "app", "detected", "game-detection");
         if (_reportedConnectionState != connection)
@@ -470,7 +473,7 @@ public partial class App
         string? platform = null, string? gameBuild = null, bool historical = false,
         SupplementarySessionSummary? sessionSummary = null, long? sessionAgeMs = null, SupplementaryIncident? incident = null,
         SupplementaryActivitySummary? activitySummary = null, SupplementaryEnvironment? environment = null, string? foregroundState = null, NativeGameVerification? gameVerification = null,
-        SupplementaryUpdateStatus? updateStatus = null)
+        SupplementaryUpdateStatus? updateStatus = null, BuildFeatures? buildFeatures = null)
     {
         incident = SupplementaryObservations.EnsureClassification(kind, outcome, incident);
         var report = new SupplementaryEvent(1, eventId ?? Guid.NewGuid(), _reportingSessionId, _reportingInstallationId,
@@ -478,7 +481,7 @@ public partial class App
             _supplementaryChannel, kind, feature, outcome, platform ?? _reportingPlatform, durationMs, value,
             historical ? gameBuild : _reportingGameBuild, stage, measurements, mode, relatedRun, sessionSummary, sessionAgeMs, incident, activitySummary, environment, foregroundState,
             GameVerification: gameVerification ?? (relatedRun is not null ? null :
-                SupplementaryGameVerification.At(HealthContextRecorder.Current.Snapshot(), observedAt ?? DateTimeOffset.UtcNow)), UpdateStatus: updateStatus);
+                SupplementaryGameVerification.At(HealthContextRecorder.Current.Snapshot(), observedAt ?? DateTimeOffset.UtcNow)), UpdateStatus: updateStatus, BuildFeatures: buildFeatures);
         if (PlayerMessagingEnabled) _recentDiagnostics.Observe(report);
         return client.TryEnqueue(report);
     }

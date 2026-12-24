@@ -40,6 +40,30 @@ public sealed class NativeTuneCaptureTests
 
 
     [Fact]
+    public async Task AcknowledgingAnEarlierTuneReadPreservesTheLatestVerifiedResult()
+    {
+        var factory = new Factory { Verification = NativeGameVerification.Steam };
+        await using var service = new TuneCaptureService(factory, (_, _) => Input());
+        var token = TestContext.Current.CancellationToken;
+        Assert.True((await service.RequestSnapshotAsync(token)).Success);
+        var first = service.LastObservation;
+        Assert.NotNull(first);
+        Assert.Equal(("steam", NativeHudBuildContract.BuiltIn.GameVersion, true, (bool?)false),
+            (first.Platform, first.Build, first.Read, first.Performance));
+        Assert.True((await service.RequestSnapshotAsync(token)).Success);
+        var next = service.LastObservation;
+        Assert.NotNull(next);
+        Assert.NotSame(first, next);
+        service.Acknowledge(first);
+        Assert.Same(next, service.LastObservation);
+        service.Acknowledge(next);
+        Assert.Null(service.LastObservation);
+        factory.Available = false;
+        Assert.False((await service.RequestSnapshotAsync(token)).Success);
+        Assert.Null(service.LastObservation);
+    }
+
+    [Fact]
     public async Task TuneResultsUseTheirOwnAdmissionEvidenceEvenWhenReadFails()
     {
         var factory = new Factory { Verification = NativeGameVerification.Steam };
