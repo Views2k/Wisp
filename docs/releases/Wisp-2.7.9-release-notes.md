@@ -15,4 +15,4 @@ Wisp 2.7.9 fixes HUD placement at screen edges and replaying silent clips.
 
 ## Diagnostics
 
-- Optional diagnostic reports now show which HUD, Drift Zone, shift guidance and Tune features are available on your version of Forza Horizon 6.
+- Automatic app health reports now include feature availability for the native gauge, Drift Zone guidance, shift guidance, Tune reading and Tune performance on each verified game build.

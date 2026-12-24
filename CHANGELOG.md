@@ -7,7 +7,7 @@ Notable changes to Wisp are recorded here.
 - With the G-force meter hidden, the native dial stays at the saved edge of your monitor. Turning the meter on keeps both gauges in view.
 - After you pause a silent clip and drag the timeline to the end, press Play to restart it.
 - Wisp uses an updated decoder for lossless clip thumbnails.
-- Optional diagnostic reports now show which HUD, Drift Zone, shift guidance and Tune features are available on your version of Forza Horizon 6.
+- Automatic app health reports now include feature availability for the native gauge, Drift Zone guidance, shift guidance, Tune reading and Tune performance on each verified game build.
 
 ## 2.7.8 - 2026-12-01
 
