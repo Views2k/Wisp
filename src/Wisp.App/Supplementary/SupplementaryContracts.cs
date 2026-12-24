@@ -12,7 +12,7 @@ internal sealed record SupplementaryEvent(int SchemaVersion, Guid EventId, Guid 
     SupplementaryRelatedRun? RelatedRun = null, SupplementarySessionSummary? SessionSummary = null,
     long? SessionAgeMs = null, SupplementaryIncident? Incident = null, SupplementaryActivitySummary? ActivitySummary = null,
     SupplementaryEnvironment? Environment = null, string? ForegroundState = null, SupplementaryObservationClock? Clock = null, NativeGameVerification? GameVerification = null,
-    SupplementaryUpdateStatus? UpdateStatus = null);
+    SupplementaryUpdateStatus? UpdateStatus = null, BuildFeatures? BuildFeatures = null);
 
 internal sealed record SupplementaryObservationClock(int SchemaVersion, DateTimeOffset ServerAnchorAt, long AnchorAgeMs,
     long ObservationAgeMs, int UncertaintyMs)
@@ -123,6 +123,9 @@ internal static partial class SupplementarySchema
         (value.Clock is null || value.Clock.IsValid) && Kinds.Contains(value.Kind) && Features.Contains(value.Feature) &&
         Outcomes.Contains(value.Outcome) && Platforms.Contains(value.Platform) &&
         (value.GameVerification is null || value.GameVerification.IsValid) &&
+        (value.BuildFeatures is null || value.Kind == "heartbeat" && value.Feature == "app" && value.RelatedRun is null &&
+            value.GameBuild is not null && BuildFeatures.Verified(value.Platform, value.GameVerification) &&
+            value.BuildFeatures.HasEvidence && (!value.BuildFeatures.TunePerformance.HasValue || value.BuildFeatures.TuneRead == true)) &&
         (value.UpdateStatus is null || value.Kind is "heartbeat" or "update" && value.UpdateStatus.IsValid &&
             (value.UpdateStatus.State != "started" || value.UpdateStatus.TargetVersion == value.AppVersion) &&
             value.UpdateStatus.ObservedAt <= value.ObservedAt + TimeSpan.FromMinutes(5)) &&

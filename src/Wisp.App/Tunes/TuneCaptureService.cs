@@ -46,6 +46,10 @@ public sealed class TuneCaptureService : IAsyncDisposable
     private int _carOrdinal;
     private string? _performanceSetupKey;
     private TunePerformance? _verifiedPerformance;
+    private TuneObservation? _lastObservation;
+    internal TuneObservation? LastObservation => Volatile.Read(ref _lastObservation);
+    internal void Acknowledge(TuneObservation observation) =>
+        Interlocked.CompareExchange(ref _lastObservation, null, observation);
     private bool _disposed;
     private bool _featureAvailable = true;
     private Task? _disposeTask;
@@ -199,7 +203,19 @@ public sealed class TuneCaptureService : IAsyncDisposable
     private async Task<TuneCaptureResult> CaptureAsync(long generation, CancellationToken cancellationToken)
     {
         var verification = NativeGameVerification.Unavailable;
+        NativeHudCompatibilityPack? capturedPack = null;
+        string? observedBuild = null;
         var result = await Capture().ConfigureAwait(false);
+        var evidence = NativeGameVerification.Detailed(verification);
+        if (observedBuild is not null && evidence.Storefront is { } platform &&
+            BuildFeatures.Verified(platform, evidence) && (result.Success || result.Status == TuneCaptureStatus.UnsupportedBuild))
+        {
+            // An empty benchmark page on a supported build is inconclusive.
+            bool? performance = result.Snapshot?.Performance is not null ? true :
+                result.Success && capturedPack is not null && (capturedPack.GameplayVisibility is null ||
+                NativeTunePerformanceProfiles.Resolve(capturedPack) is null) ? false : null;
+            Volatile.Write(ref _lastObservation, new(platform, observedBuild, DateTimeOffset.UtcNow, result.Success, performance));
+        }
         return result with { GameVerification = verification };
 
         async Task<TuneCaptureResult> Capture()
@@ -214,8 +230,10 @@ public sealed class TuneCaptureService : IAsyncDisposable
                 entered = true;
                 var compatibility = _factory.CompatibilityGeneration;
                 var attached = _factory.TryOpen(cancellationToken, out var opened, out var status);
-                verification = opened?.GameVerification ?? (status == NativeAssistProviderStatus.UnsupportedBuild
-                    ? _factory.RejectedGame?.Verification : null) ?? NativeGameVerification.FromStatus(status);
+                var rejected = status == NativeAssistProviderStatus.UnsupportedBuild ? _factory.RejectedGame : null;
+                capturedPack = opened?.CompatibilityPack;
+                observedBuild = capturedPack?.GameVersion ?? rejected?.GameVersion;
+                verification = opened?.GameVerification ?? rejected?.Verification ?? NativeGameVerification.FromStatus(status);
                 if (!attached || opened is null)
                     return Fail(status == NativeAssistProviderStatus.GameNotRunning ? TuneCaptureStatus.GameNotRunning :
                         status == NativeAssistProviderStatus.UnsupportedBuild ? TuneCaptureStatus.UnsupportedBuild : TuneCaptureStatus.Unavailable,

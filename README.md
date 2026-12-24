@@ -13,10 +13,10 @@
   <a href="https://buymeacoffee.com/Views2k">Buy Me a Coffee</a>
 </p>
 
-## Wisp 2.7.8
+## Wisp 2.7.9
 
-Wisp reads fitted tunes again on the Xbox app and Microsoft Store editions of Forza Horizon 6.
-[Release notes](docs/releases/Wisp-2.7.8-release-notes.md)
+Wisp 2.7.9 fixes HUD placement at screen edges and replaying silent clips.
+[Release notes](docs/releases/Wisp-2.7.9-release-notes.md)
 
 [Install](#install) · [Gallery](#gallery) · [Clips](#clips) · [Tune](#tune) · [Lap review](#lap-review) · [Live map and lap delta](#live-map-and-lap-delta) · [Gauges](#power-and-torque-gauges) · [Dashboard](#dashboard-and-interface) · [Runs](#record-and-compare-runs) · [Appearance](#appearance)
 

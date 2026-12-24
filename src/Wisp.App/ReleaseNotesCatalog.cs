@@ -15,11 +15,26 @@ public static class ReleaseNotesCatalog
     public static IReadOnlyList<ReleaseNoteEntry> Entries { get; } =
     [
         new(
+            "2.7.9",
+            "December 24, 2026",
+            "MAINTENANCE",
+            "Wisp 2.7.9 fixes HUD placement at screen edges and replaying silent clips.",
+            true,
+            [
+                Group("HUD",
+                    "With the G-force meter hidden, the native dial stays at the saved edge of your monitor. Turning the meter on keeps both gauges in view."),
+                Group("Clips",
+                    "After you pause a silent clip and drag the timeline to the end, press Play to restart it.",
+                    "Wisp uses an updated decoder for lossless clip thumbnails."),
+                Group("Diagnostics",
+                    "Optional diagnostic reports now show which HUD, Drift Zone, shift guidance and Tune features are available on your version of Forza Horizon 6.")
+            ]),
+        new(
             "2.7.8",
             "December 1, 2026",
             "MAINTENANCE",
             "Wisp 2.7.8 restores Tune readings on the current Xbox app build of Forza Horizon 6 and fixes HUD, Clips and update errors reported from 2.7.7.",
-            true,
+            false,
             [
                 Group("Tune",
                     "Reading the current car’s tune works again on Forza Horizon 6 build 3.498.592.0 (Xbox app / Microsoft Store).",

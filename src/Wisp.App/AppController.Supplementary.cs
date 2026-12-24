@@ -19,8 +19,23 @@ public sealed partial class AppController
     internal SupplementarySettings? SupplementarySettingsSnapshot => Volatile.Read(ref _supplementarySettings);
     private SupplementaryDiagnosticSettings? _supportDiagnosticSettings;
     internal SupplementaryDiagnosticSettings? SupportDiagnosticSettingsSnapshot => Volatile.Read(ref _supportDiagnosticSettings);
+    private volatile bool _observeDriftZone;
+    internal TuneObservation? PendingTuneObservation => _tuneCapture?.LastObservation;
+    internal void AcknowledgeTune(TuneObservation observation) => _tuneCapture?.Acknowledge(observation);
+
+    internal BuildFeatures? ObserveBuildFeatures(NativeGameIdentityObservation identity,
+        DebugLogging.HealthContextSample? sample, DateTimeOffset now, TuneObservation? tune) =>
+        BuildFeatures.Collect(identity, sample, now, _nativeHudProcessService.AttachedCompatibilityPack,
+            SupplementarySettingsSnapshot?.GaugeStyle is "native-digital" or "native-analogue" && FeatureAllowed("hud"),
+            _observeDriftZone && HudFeatureAllowed("drift-hud"), _nativeHudProcessService.ShiftCueEnabled,
+            pack => Drift.DriftZoneProfileCatalog.ForBuild(pack) is not null ? true :
+                FeatureAllowed("drift-zone-check") ? _driftZoneCheck?.Availability(Drift.DriftZoneGameKey.For(pack)) : null,
+            tune);
+
     private void PublishSupplementarySettings()
     {
+        _observeDriftZone = Settings.DriftGaugeEnabled &&
+            Settings.DriftGaugeGuidanceMode == Wisp.Core.DriftGaugeGuidanceMode.DriftZoneAngleBonus;
         Volatile.Write(ref _supplementarySettings, SupplementarySettings.Capture(Settings));
         Volatile.Write(ref _supportDiagnosticSettings, SupplementaryDiagnosticSettings.Capture(Settings));
     }
